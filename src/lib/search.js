@@ -10,7 +10,7 @@
 // holds every label to its page file, so a renamed row fails the check
 // instead of silently dropping out of the results.
 
-import { writable } from "svelte/store";
+import { writable, get } from "svelte/store";
 import { PAGES, pageById } from "./pages.js";
 
 // [page, label, section, keys]
@@ -251,9 +251,16 @@ export const found = writable(null);
  * Find a result's row on its page, scroll to it, mark it for a moment and
  * hand its control the focus. Pages fill in as their data arrives, so this
  * looks for up to four seconds before settling for the group, then the top.
+ *
+ * It works only for as long as `target` is still the result being opened.
+ * Opening another result replaces `found` and leaving by the rail (or a page
+ * the shell asked for) clears it; a search still looking then stops. Until
+ * 0.27.1 it went on, and when its four seconds ran out it scrolled the page
+ * on screen by then — another result's — back to the top.
  */
 export async function reveal(root, target) {
   if (!root || !target) return;
+  const current = () => get(found) === target;
   const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
   const inSection = target.section ? `[data-section="${esc(target.section)}"] ` : "";
   const row = () =>
@@ -267,7 +274,9 @@ export async function reveal(root, target) {
     // the group itself; any other row gets a moment longer to load
     if (!el && (target.label === target.section ? i >= 3 : i >= 15)) el = group();
     if (!el) await new Promise((r) => setTimeout(r, 100));
+    if (!current()) return;
   }
+  if (!current()) return;
   const scroller = root.querySelector(".page-scroll");
   if (!el) {
     scroller?.scrollTo({ top: 0 });

@@ -177,6 +177,7 @@
     if (!id || !pageById(id)) return;
     closeSearch();
     pane.set(id);
+    found.set(null); // a result still being looked for stops (lib/search.js reveal)
   }
   onMount(async () => {
     try { goToPage(await api.startPage()); } catch { /* the mock has no start page */ }

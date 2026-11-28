@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { INDEX, findSettings } from "../src/lib/search.js";
+import { INDEX, findSettings, found, reveal } from "../src/lib/search.js";
 import { PAGES } from "../src/lib/pages.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -84,8 +84,29 @@ for (const [q, page, label, how] of SEARCHES) {
 }
 if (findSettings("zzqx").length) misses.push(`search "zzqx": expected nothing`);
 
+// A search still looking for its row stops when another result is opened (or
+// the page is left): until 0.27.1 its four seconds ran out on the next
+// result's page and scrolled that page back to the top. A root that never
+// has the row, the result replaced after 150 ms: reveal must return within a
+// beat and never touch the scroller.
+{
+  globalThis.window ??= {};
+  let scrolled = false;
+  const root = { querySelector: (sel) => (sel === ".page-scroll" ? { scrollTo: () => (scrolled = true) } : null) };
+  const first = { page: "network", label: "Not on this page", section: "Nowhere", seq: 1 };
+  found.set(first);
+  const t0 = Date.now();
+  const done = reveal(root, first);
+  setTimeout(() => found.set({ page: "layout", label: "Tiling style", section: "Windows", seq: 2 }), 150);
+  await done;
+  const took = Date.now() - t0;
+  if (scrolled) misses.push("reveal: an outdated search scrolled the page on screen");
+  if (took > 1000) misses.push(`reveal: an outdated search went on for ${took} ms after another result was opened`);
+  found.set(null);
+}
+
 if (misses.length) {
   console.error(misses.map((m) => "✗ " + m).join("\n"));
   process.exit(1);
 }
-console.log(`✓ ${INDEX.length} entries match their pages; ${SEARCHES.length + 1} searches find what they should`);
+console.log(`✓ ${INDEX.length} entries match their pages; ${SEARCHES.length + 1} searches find what they should; an outdated reveal stops`);

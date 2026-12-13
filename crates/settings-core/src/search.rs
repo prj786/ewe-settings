@@ -225,10 +225,64 @@ const SHORTCUTS: &[Row] = &[];
 // ── Devices (Network, Bluetooth: the net slice; the rest: the devices slice) ─
 
 /// Network.
-const NETWORK: &[Row] = &[];
+const NETWORK: &[Row] = &[
+    r(
+        "network",
+        "Wi-Fi",
+        "Wi-Fi",
+        "wifi wireless internet ssid hotspot",
+    ),
+    r("network", "Wired", "Wired", "ethernet cable lan"),
+    r(
+        "network",
+        "Active connections",
+        "Active connections",
+        "ip address connected",
+    ),
+    r(
+        "network",
+        "Saved networks",
+        "Saved networks",
+        "dns ip mac mtu static manual",
+    ),
+    r("network", "VPN", "VPN", "wireguard openvpn l2tp ipsec work"),
+    r("network", "Add VPN", "VPN", "wireguard openvpn import"),
+    r(
+        "network",
+        "Name on the network",
+        "This computer",
+        "hostname computer name rename",
+    ),
+    r("network", "SSH hosts", "SSH hosts", "ssh servers"),
+];
 
 /// Bluetooth.
-const BLUETOOTH: &[Row] = &[];
+const BLUETOOTH: &[Row] = &[
+    r(
+        "bluetooth",
+        "Bluetooth",
+        "This computer",
+        "bt wireless on off",
+    ),
+    r(
+        "bluetooth",
+        "Visible to other devices",
+        "This computer",
+        "discoverable",
+    ),
+    r(
+        "bluetooth",
+        "My devices",
+        "My devices",
+        "paired headphones keyboard mouse connect",
+    ),
+    r(
+        "bluetooth",
+        "Nearby devices",
+        "Nearby devices",
+        "pair search scan",
+    ),
+];
 
 /// Keyboard and mouse (with Typing in other languages).
 const INPUT: &[Row] = &[

@@ -686,6 +686,45 @@ Built app-side for now; each would let a page drop its own copy:
 12. A **focus without a ring** (programmatic focus that shows the ring only after a key), and
     a smooth `scroll_to`.
 
+Phase 2 (net — Network, Bluetooth):
+- **`hostname_get` shows error text as the name, as 0.27.1 did.** `run_out` returns stdout +
+  stderr, and `hostname_get` only falls back to `/etc/hostname` when that is empty — so a refused
+  `hostnamectl hostname` (a sandbox, a dead hostnamed) answers its error text, and the page puts it
+  in the Name on the network field (Rename then sends whatever the person makes of it, checked by
+  `hostname_set`). Kept for parity (the back end is shared with the Tauri build); the fix belongs
+  in settings-core (`hostname_get` on stdout + exit status, then `/etc/hostname`) — a lead call.
+  No other net/bt answer the pages show is raw text (they parse `net_status`, `net_conn_details`,
+  ewe-bt's JSON, or look for `Error` in the merged text) — but a stray stderr line can still skew
+  a parse: nmcli's "versions don't match" warning would make `net_status`'s `wifiOn` false.
+- **Secrets**: a Wi-Fi password, a VPN's password and pre-shared key are held as
+  `pages::network::look::Secret` (no `{:?}`, wiped on clear/drop) and go to exactly one back-end
+  call each (`wifi_connect`, `vpn_set_secrets`, `vpn_add_l2tp` — NetworkManager's profile, as
+  0.27.1); `tests/net.rs` holds that no other call, message, toast or banner carries them. The text
+  field and the `invoke` JSON make copies the page cannot wipe; nmcli still gets them in argv
+  (0.27.1's back end, unchanged). 0.27.1 quirk kept: a password typed under network A is sent when
+  another secured network B is clicked before A's row is closed (`connect()` only asks when the
+  field is empty).
+- `bt_scan` returns at once; "Searching…" is a 30.5 s window and someone else's discovery a 4 s
+  one, both a subscription tick at their end (not a polling clock); the 3 s `bt_status` poll and
+  Network's 8 s poll are `time::every` while the page is shown. A `--shot` scene that 0.27.1 shot
+  with a hung command (`network-loading`, `-connecting`, `-details-loading`, `bluetooth-loading`,
+  `-pairing`) sets the state that hang leaves and drops later answers (`held`): `Demo::hangs` is
+  demo.rs' only (see the slice's shared asks).
+- libewe's sheet body scrollable has no id: the details-sheet scenes scroll it through
+  `pages::network::scroll::within` (the innermost scrollable around a container id).
+- In a sheet a row's title and description end in an ellipsis (the `.page` rule that wraps them
+  does not reach `.ewe-sheet__body`): `look::sheet_row`, not `parts::Row`.
+- iced's pick list at `Shrink` is as wide as its WIDEST option; 0.27.1's `.select-trigger` was as
+  wide as its value (min 4 × control-md). The Add a VPN sheet's Type select measures its value
+  (`vpn::trigger_width`); `parts::select_row` (shared) still sizes to the widest option.
+- What still differs from 0.27.1 on these pages (every scene shot, both themes, looked at):
+  "optional" is libewe's "Optional" (as on the Look pages); cosmic-text sets the 11px caption ~2%
+  wider than WebKit, so Bluetooth's "Visible to other devices" description wraps at 700/560px and
+  a sheet row's description ellipsizes a word later; `parts::alert` is 2px shorter than
+  `.ewe-alert` (its 1px border takes no room in iced), so everything under the shell-down alert
+  sits 2px higher; a field 0.27.1 autofocused shows its focus ring (the headless reference window
+  never had focus).
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/settings-libewe` (`feat/settings-libewe` from
@@ -705,3 +744,10 @@ Built app-side for now; each would let a page drop its own copy:
 - 2026-12-13: phase 1 measured (see "Measured": first frame 214 vs 860 ms, PSS 22 vs 277 MB, one
   process instead of three); the doc's phase-1 sections written (Layout, Architecture, How to add a
   page, Phase 2: the split, the app's Shots, Known differences, Gotchas, libewe asks).
+
+- 2026-12-13: phase 2 **net** slice on `settings/net` (`.wt/settings-net`): Network (with the
+  connection-details sheet, VPN credentials, Add a VPN, wired, Wi-Fi + password, this computer's
+  name, SSH hosts) and Bluetooth; `settings_core::net` (the answers, their words, the details
+  form; unit-tested); NETWORK / BLUETOOTH search rows; `app/tests/net.rs` (22 flows: every
+  back-end call and its arguments, secrets in exactly one call); all 37 network/bluetooth scenes
+  shot in both themes beside 0.27.1.

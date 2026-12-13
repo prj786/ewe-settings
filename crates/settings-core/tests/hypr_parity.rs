@@ -465,9 +465,36 @@ fn cases_desktop() -> Vec<Value> {
     vec![]
 }
 
-/// net: Network and Bluetooth have no hypr.js part; their parsers, if any.
+/// net: Network and Bluetooth have no hypr.js part (their logic lived in the
+/// components: `settings_core::net`, unit-tested there); Find a setting's
+/// answers over their rows.
 fn cases_net() -> Vec<Value> {
-    vec![]
+    [
+        "wifi",
+        "wi-fi",
+        "wireless",
+        "ethernet",
+        "vpn",
+        "wireguard",
+        "hostname",
+        "rename",
+        "ssh",
+        "dns",
+        "mtu",
+        "ip",
+        "bt",
+        "pair",
+        "headphones",
+        "discoverable",
+        "visible",
+        "scan",
+        "nearby",
+        "connect",
+        "this computer",
+    ]
+    .iter()
+    .map(|q| json!({ "name": format!("search-net-{q}"), "search": q }))
+    .collect()
 }
 
 /// devices: input (parseInputBlocks, inputLua, deviceLua, KB_*), hypridle.

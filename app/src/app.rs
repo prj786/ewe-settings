@@ -316,9 +316,10 @@ const RETRY: Duration = Duration::from_millis(100); // ewe-lint: allow — searc
 
 impl App for Settings {
     type Message = Message;
-    /// `ewe-settings-next` until the switch (the installed Settings keeps
-    /// `ewe-settings`): binary, Wayland app id, bus name.
-    const ID: &'static str = "ewe-settings-next";
+    /// The binary, the Wayland app id (`StartupWMClass=ewe-settings`), the
+    /// bus name and the journal tag. The title (`NAME`) is what Hyprland
+    /// floats the window by (`hyprland.lua`: `^ewe [Ss]ettings$`).
+    const ID: &'static str = "ewe-settings";
     const NAME: &'static str = "ewe Settings";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 

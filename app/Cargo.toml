@@ -1,6 +1,6 @@
 [package]
-name = "ewe-settings-next"
-version = "0.27.1-beta"
+name = "ewe-settings"
+version = "0.28.0-beta"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/prj786/ewe-settings"
@@ -11,11 +11,10 @@ description = "ewe Settings on libewe"
 name = "ewe_settings"
 path = "src/lib.rs"
 
-# `ewe-settings-next` until the switch: the binary, App::ID, the Wayland app
-# id and the single-instance bus name org.ewe.ewe_settings_next — never the
-# installed Settings' `ewe-settings`.
+# The binary = App::ID = the Wayland app id (StartupWMClass=ewe-settings the
+# shell focuses by) and the single-instance bus name org.ewe.ewe_settings.
 [[bin]]
-name = "ewe-settings-next"
+name = "ewe-settings"
 path = "src/main.rs"
 
 [dependencies]

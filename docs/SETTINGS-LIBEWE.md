@@ -873,7 +873,7 @@ Desktop:
 Devices / System: their parts (`input/kit.rs`, `system/kit.rs`) are `crate::parts` now; their
 notes are in the commits (`d220cef`, `da4225d`, `6f547b9`) and under Known differences.
 
-## Phase 4: the switch — checklist (only when the owner says)
+## Phase 4: the switch — checklist (done 2026-12-13, 0.28.0-beta)
 
 The merged app is `ewe-settings-next` beside the Tauri build. The switch makes it `ewe-settings`
 in the same package, with the same contracts (the inventory above), as **0.28.0-beta**. In
@@ -1000,3 +1000,12 @@ window, the busy guards, input overrides unreadable = no writes), `Troubleshooti
   `c8f7552`): 106 match, 78 known (documented), 9 text width, 4 minor; measured (first frame
   132 vs 455 ms, PSS 23 vs 312 MB, after all pages 27 vs 347 MB); 675 parity cases
   byte-identical; the switch checklist (Phase 4). **Next**: the owner's go for Phase 4.
+- 2026-12-13: **the switch** — owner: "keep going, then release it so i can test". Branch
+  `feat/libewe-switch` from `int/settings-phase2` (`359a00d` = the tag **`tauri-final`**, the
+  last commit with the Tauri build): `app/` is package + binary `ewe-settings` 0.28.0-beta, App::ID
+  `ewe-settings` (title stays `ewe Settings`), src-tauri and the Svelte page removed, icons in
+  `packaging/icons/`, PKGBUILD (cargo, depends wayland libxkbcommon quickshell; makedepends rust
+  cargo git), release.yml without node/webkit, CI = fmt + clippy + tests (parity held to
+  expected.json) + `bash -n`. Not done before the release (owner's choice to test it himself
+  instead): the throwaway-VM pass of item 2 — a nested-Hyprland smoke with a sandboxed home
+  stood in for it. Still open: `hostname_get` (owner's call), the libewe asks.

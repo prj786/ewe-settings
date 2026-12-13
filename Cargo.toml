@@ -1,11 +1,9 @@
-# The native side of ewe Settings: the Tauri-free back end and the libewe app
-# (docs/SETTINGS-LIBEWE.md). src-tauri (the Tauri build, until the switch) is its
-# own package with its own lock and target: the Tauri CLI, the PKGBUILD and CI
-# build it from there.
+# ewe Settings: the back end (crates/settings-core) and the libewe app (app/,
+# the binary `ewe-settings`) — docs/SETTINGS-LIBEWE.md. The Tauri build and the
+# Svelte page went in 0.28.0-beta; their last commit is the tag `tauri-final`.
 [workspace]
 resolver = "2"
 members = ["crates/settings-core", "app"]
-exclude = ["src-tauri"]
 
 # iced's software renderer with libewe's fixes (the clip mask filled once per
 # clip, a shadow clipped to the damage, damage regions merged): libewe carries

@@ -1,14 +1,13 @@
 [package]
 name = "settings-core"
-version = "0.27.1-beta"
+version = "0.28.0-beta"
 description = "ewe Settings' back end and the page's pure logic, with no UI toolkit in it"
 authors = ["scubba"]
 license = "MIT"
 edition = "2021"
 
-# Two builds stand on this crate until the switch: the Tauri app (src-tauri,
-# through thin #[tauri::command] wrappers) and the libewe app (app/). Nothing
-# here knows a window or a web view.
+# The back end of the libewe app (app/); until 0.28.0-beta (the tag
+# `tauri-final`) the Tauri build stood on it too. Nothing here knows a window.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 # no `preserve_order`: the Tauri build writes user-theme.json from a Value

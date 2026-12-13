@@ -1,4 +1,4 @@
-//! ewe Settings on libewe (`docs/SETTINGS-LIBEWE.md`). `ewe-settings-next
+//! ewe Settings on libewe (`docs/SETTINGS-LIBEWE.md`). `ewe-settings
 //! --version` prints JSON; `--page <id>` / `--page=<id>` opens a page (also
 //! handed to a running instance); `--shot=<scene>` is a screenshot scene on
 //! the demo's answers (`scripts/shot.sh`).

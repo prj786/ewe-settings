@@ -462,7 +462,335 @@ fn cases() -> Vec<Value> {
 /// desktop: displays (monitors.lua follows the shell's HyprMon.qml — the lead's
 /// decision), window rules, shortcuts, cleanExec, the layout flows.
 fn cases_desktop() -> Vec<Value> {
-    vec![]
+    let mut c: Vec<Value> = Vec::new();
+    let mut add = |v: Value| c.push(v);
+    // dev-mock.html's two displays, then the odd ones a hyprctl can report
+    let mon = |name: &str, w: u32, h: u32, x: u32, scale: f64, desc: &str| {
+        json!({ "name": name, "description": desc, "width": w, "height": h, "refreshRate": 120, "x": x, "y": 0,
+            "scale": scale, "transform": 0, "vrr": false, "currentFormat": "XRGB8888", "disabled": false,
+            "mirrorOf": "none", "availableModes": [format!("{w}x{h}@120.00Hz"), format!("{w}x{h}@60.00Hz"), "1920x1080@60.00Hz"] })
+    };
+    let edp = mon("eDP-1", 2880, 1800, 0, 2.0, "BOE NE160QDM");
+    let dp = mon("DP-1", 2560, 1440, 1440, 1.0, "Dell U2724D");
+    let odd = vec![
+        json!({ "name": "DP-2", "description": "LG 27GL850", "width": 0, "height": 0, "refreshRate": 0, "disabled": true,
+            "availableModes": ["2560x1440@143.97Hz", "2560x1440@59.95Hz"], "mirrorOf": "none" }),
+        json!({ "name": "HDMI-A-1", "width": 0, "height": 1080, "disabled": true }),
+        json!({ "name": "DP-3", "description": "", "width": 3840, "height": 2160, "refreshRate": 59.997, "x": -3840,
+            "y": 120, "scale": 1.3333333, "transform": 1, "vrr": true, "currentFormat": "XBGR2101010",
+            "mirrorOf": "eDP-1", "availableModes": ["3840x2160@60.00HZ", "3840x2160@59.94Hz", "3840x2160@30.00Hz", "1920x1080@60hz", "1920x1080@59.94Hz", "1280x720"] }),
+        json!({ "name": "WAYLAND-1", "width": "1920", "height": "1080", "refreshRate": "59.951", "x": null, "scale": "1.5" }),
+        json!({ "description": "no name", "width": 1366, "height": 768, "availableModes": "abc" }),
+        json!({ "name": "eDP-2", "width": -5, "height": 900, "availableModes": "720x400@70.08Hz" }),
+    ];
+    let mut monitors = vec![edp.clone(), dp.clone()];
+    monitors.extend(odd.iter().cloned());
+    for (i, m) in monitors.iter().enumerate() {
+        add(
+            json!({ "name": format!("specFromMonitor-{i}"), "fn": "hypr.specFromMonitor", "args": [m] }),
+        );
+    }
+    for (i, m) in monitors.iter().enumerate() {
+        add(
+            json!({ "name": format!("modeMapFor-{i}"), "fn": "hypr.modeMapFor", "args": [m, null] }),
+        );
+        // (a string of modes with a mode to seed throws in the JavaScript —
+        // `am.unshift is not a function` — the page's crash, not a behaviour)
+        if !m["availableModes"].is_string() {
+            add(
+                json!({ "name": format!("modeMapFor-seeded-{i}"), "fn": "hypr.modeMapFor",
+                "args": [m, { "mode": "2560x1440@75.00" }] }),
+            );
+        }
+    }
+    add(
+        json!({ "name": "modeMapFor-none", "fn": "hypr.modeMapFor", "args": [null, { "mode": "1024x768@60.00" }] }),
+    );
+    add(json!({ "name": "modeMapFor-empty", "fn": "hypr.modeMapFor", "args": [{}, {}] }));
+    for (i, mode) in [
+        "2880x1800@120.00",
+        "1280x720",
+        "preferred",
+        "",
+        "1920x1080@",
+        "a@b@c",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("modeRes-{i}"), "fn": "hypr.modeRes", "args": [mode] }));
+        add(json!({ "name": format!("modeHz-{i}"), "fn": "hypr.modeHz", "args": [mode] }));
+    }
+    // the specs as the page holds them, and profiles saved for them
+    let spec = |d: &str, n: &str, mode: &str, x: i64, y: i64, scale: f64, extra: Value| {
+        let mut o = json!({ "desc": d, "name": n, "mode": mode, "x": x, "y": y, "scale": scale, "transform": 0,
+            "vrr": false, "bitdepth": 8, "disabled": false, "mirror": "", "primary": false });
+        for (k, v) in extra.as_object().unwrap() {
+            o[k] = v.clone();
+        }
+        o
+    };
+    let s_edp = spec(
+        "BOE NE160QDM",
+        "eDP-1",
+        "2880x1800@120.00",
+        0,
+        0,
+        2.0,
+        json!({ "primary": true }),
+    );
+    let s_dp = spec(
+        "Dell U2724D",
+        "DP-1",
+        "2560x1440@120.00",
+        1440,
+        0,
+        1.0,
+        json!({}),
+    );
+    let s_noname = spec("", "HDMI-A-1", "1920x1080@60.00", 0, 0, 1.0, json!({}));
+    let key = "BOE NE160QDM || Dell U2724D";
+    for (i, specs) in [
+        json!([s_edp, s_dp]),
+        json!([s_dp, s_edp]),
+        json!([s_noname, s_dp, { "desc": "ä", "name": "x" }, { "name": "only-name" }, { "desc": "𝔸", "name": "y" }]),
+        json!([]),
+        json!([{ "name": "a" }, { "desc": "Z" }, { "desc": "a" }]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("keyFor-{i}"), "fn": "hypr.keyFor", "args": [specs] }));
+    }
+    for (i, s) in [
+        s_edp.clone(),
+        s_noname.clone(),
+        json!({ "name": "only" }),
+        json!({ "desc": null, "name": "n" }),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("matchId-{i}"), "fn": "hypr.matchId", "args": [s] }));
+    }
+    let profiles_dp_primary = json!({ key: [
+        spec("BOE NE160QDM", "eDP-1", "2880x1800@120.00", 1440, 0, 2.0, json!({})),
+        spec("Dell U2724D", "DP-1", "2560x1440@120.00", 0, 0, 1.0, json!({ "primary": true })) ] });
+    for (i, (mons, profs)) in [
+        (json!([edp, dp]), json!({})),
+        (json!([edp, dp]), profiles_dp_primary.clone()),
+        (json!([edp, dp]), json!({ "Dell U2724D": [{ "desc": "Dell U2724D", "primary": true }] })),
+        (json!([edp, dp]), json!({ key: [{ "desc": "Dell U2724D", "primary": 1 }, { "desc": "BOE NE160QDM", "primary": 0 }] })),
+        (json!([dp]), json!({ "Dell U2724D": [{ "desc": "Dell U2724D", "primary": false }] })),
+        (json!([]), json!({})),
+        (json!([edp, odd[0]]), json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("snapshot-{i}"), "fn": "hypr.snapshot", "args": [mons, profs] }));
+    }
+    // verifyAgainst: what drifted, worded
+    let live = json!([edp, dp, odd[0], odd[2]]);
+    for (i, specs) in [
+        json!([spec("BOE NE160QDM", "eDP-1", "2880x1800@120.00", 0, 0, 2.0, json!({})),
+               spec("Dell U2724D", "DP-1", "2560x1440@120.00", 1440, 0, 1.0, json!({}))]),
+        json!([spec("BOE NE160QDM", "eDP-1", "1920x1080@120.00", 0, 0, 2.0, json!({}))]),
+        json!([spec("BOE NE160QDM", "eDP-1", "2880x1800@60.00", 10, 5, 1.5, json!({ "transform": 1 }))]),
+        json!([spec("Dell U2724D", "DP-1", "2560x1440@120.40", 1440, 0, 1.005, json!({}))]),
+        json!([spec("Dell U2724D", "DP-1", "2560x1440@120.00", 1440, 0, 1.0, json!({ "mirror": "eDP-1" }))]),
+        json!([{ "desc": "Dell U2724D", "name": "DP-1", "disabled": true }, { "desc": "LG 27GL850", "name": "DP-2", "disabled": true }]),
+        json!([spec("LG 27GL850", "DP-2", "2560x1440@143.97", 0, 0, 1.0, json!({}))]),
+        json!([spec("Nope", "DP-9", "1x1@1", 0, 0, 1.0, json!({})), { "name": "ghost" }]),
+        json!([spec("", "DP-3", "3840x2160@60.00", -3840, 120, 1.3333, json!({ "mirror": "eDP-1", "transform": 1 }))]),
+        json!([{ "desc": "BOE NE160QDM", "name": "eDP-1", "mode": "2880x1800@120.00", "x": "0", "y": 0, "scale": "2", "transform": 0 }]),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("verifyAgainst-{i}"), "fn": "hypr.verifyAgainst", "args": [specs, live] }));
+    }
+    // scales: what Hyprland keeps
+    for (i, (w, h, sc)) in [
+        (2880.0, 1800.0, 1.75),
+        (2880.0, 1800.0, 2.0),
+        (1920.0, 1080.0, 1.33),
+        (1920.0, 1080.0, 1.25),
+        (1366.0, 768.0, 1.5),
+        (2560.0, 1440.0, 1.0667),
+        (0.0, 0.0, 1.0),
+        (3840.0, 2160.0, 0.0),
+        (1280.0, 800.0, 3.7),
+        (2256.0, 1504.0, 1.5),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(
+            json!({ "name": format!("scaleValid-{i}"), "fn": "hypr.scaleValid", "args": [w, h, sc] }),
+        );
+        add(
+            json!({ "name": format!("nearestValidScale-{i}"), "fn": "hypr.nearestValidScale", "args": [w, h, sc] }),
+        );
+    }
+    for (i, (res, cur)) in [
+        ("2880x1800", 2.0),
+        ("2560x1440", 1.0667),
+        ("1366x768", 1.0),
+        ("1920x1080", 0.0),
+        ("x", 1.0),
+        ("2256x1504", 1.5666),
+        ("3840x2160", 1.2),
+        ("preferred", -1.0),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(
+            json!({ "name": format!("scaleOptions-{i}"), "fn": "hypr.scaleOptions", "args": [res, cur] }),
+        );
+    }
+    for (i, s) in [
+        s_edp.clone(),
+        json!({ "mode": "2560x1440@60.00", "scale": 1.25, "transform": 1 }),
+        json!({ "mode": "2560x1440@60.00", "scale": 1.25, "transform": 3 }),
+        json!({ "mode": "1920x1080", "scale": 1.5, "transform": 2 }),
+        json!({ "mode": "preferred", "scale": 1 }),
+        json!({ "mode": "3x2@60", "scale": 4 }),
+        json!({ "mode": "1920x1080@60", "scale": "1.5", "transform": "5" }),
+        json!({ "mode": "1920x1080@60" }),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("specW-{i}"), "fn": "hypr.specW", "args": [s] }));
+        add(json!({ "name": format!("specH-{i}"), "fn": "hypr.specH", "args": [s] }));
+    }
+    // monitors.lua: luaArgs follows the shell's HyprMon.qml (the lead's
+    // decision) — the two agree on a disabled output, so these pin the rest
+    // of the text to hypr.js; the enabled form is held to the QML in
+    // src/hypr/displays.rs
+    let off = |d: &str, n: &str| json!({ "desc": d, "name": n, "disabled": true });
+    add(
+        json!({ "name": "luaArgs-disabled", "fn": "hypr.luaArgs", "args": [off("Dell \"U\\2724D\"", "DP-1")] }),
+    );
+    add(
+        json!({ "name": "luaArgs-disabled-noname", "fn": "hypr.luaArgs", "args": [off("", "HDMI-A-1")] }),
+    );
+    add(
+        json!({ "name": "monitorsLuaText-off", "fn": "hypr.monitorsLuaText", "args": [
+        { "Dell U2724D || BOE NE160QDM": [off("BOE NE160QDM", "eDP-1"), off("Dell U2724D", "DP-1")],
+          "BOE NE160QDM": [off("BOE NE160QDM", "eDP-1")], "𝔸 \"q\"": [], "ä": [off("", "x")] }, "ä" ] }),
+    );
+    add(json!({ "name": "monitorsLuaText-empty", "fn": "hypr.monitorsLuaText", "args": [{}, ""] }));
+
+    // window rules
+    for (i, s) in [
+        "org.gnome.Nautilus",
+        r"a+b(c)|[d]{e}^$\*?",
+        "",
+        "kitty",
+        "ქართ.ული",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("regexEsc-{i}"), "fn": "hypr.regexEsc", "args": [s] }));
+    }
+    add(
+        json!({ "name": "windowRulesLuaText-0", "fn": "hypr.windowRulesLuaText", "args": [[
+        { "name": "Helium", "class": "helium", "workspace": 2, "mode": "" },
+        { "name": "kitty", "class": "kitty", "workspace": 0, "mode": "float" },
+        { "name": "Files", "class": "org.gnome.Nautilus", "workspace": 3, "mode": "tile" },
+        { "name": "none", "class": "nothing", "workspace": 0, "mode": "" },
+        { "name": "blank", "class": "  ", "workspace": 4, "mode": "float" },
+        { "name": "odd", "class": " 1Password \"x\" ", "workspace": "5.9", "mode": "FLOAT" },
+        { "name": "neg", "class": "neg", "workspace": -2, "mode": "tile" },
+        { "name": "nan", "class": "nan", "workspace": "two", "mode": "" },
+        { "class": 7, "workspace": 1 }
+    ]] }),
+    );
+    add(
+        json!({ "name": "windowRulesLuaText-empty", "fn": "hypr.windowRulesLuaText", "args": [[]] }),
+    );
+    add(
+        json!({ "name": "windowRulesLuaText-null", "fn": "hypr.windowRulesLuaText", "args": [null] }),
+    );
+
+    // shortcuts: dev-mock.html's file, and the lines the real one has
+    let mock_md = "## Windows\n| Super + Q | Close the window |\n| Super + F | Fullscreen |\n## Workspaces\n| Super + 1 … 9 | Go to a workspace |\n| Super + Shift + 1 … 9 | Move the window there |";
+    let real_md = "# Hyprland Shortcuts\n\n**Mod = Super.** Text with `ewe.<id>`.\n\n## Launching apps\r\n\r\n| Shortcut | Action | Program |\n|---|---|---|\n| `Super` | **Overview** (tap it alone): every window | Quickshell |\n| `Super` + `Return` / `Ctrl` + `Alt` + `T` | Terminal | `kitty` |\n  | `Print` | Screenshot (the `ewe.screenshot` plugin) |  \n> | `x` | quoted |\n|| only |\n| a | |\n##no space\n## \n|  SHORTCUT | x |\n| Super + `|` | pipe |";
+    for (i, md) in [mock_md, real_md, "", "## A\n## B"].iter().enumerate() {
+        add(
+            json!({ "name": format!("shortcutsModel-{i}"), "fn": "hypr.shortcutsModel", "args": [md] }),
+        );
+    }
+    // cleanExec
+    for (i, e) in [
+        json!("helium %U"),
+        json!("env FOO=1 app %f %%"),
+        json!("  kitty  "),
+        json!(""),
+        json!("a%Zb%1"),
+        json!(null),
+        json!("\u{a0}zed %F\u{a0}"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("cleanExec-{i}"), "fn": "hypr.cleanExec", "args": [e] }));
+    }
+    // Find a setting over the Desktop pages' rows
+    for q in [
+        "gaps",
+        "tiling",
+        "dock",
+        "monitor",
+        "vrr",
+        "hz",
+        "rule",
+        "autostart",
+        "keys",
+        "primary",
+        "scale",
+        "mirror",
+        "rotate",
+        "workspace",
+        "merged taskbar",
+        "reset",
+        "tray",
+        "corner",
+        "shortcuts",
+        "add",
+    ] {
+        add(json!({ "name": format!("search-desktop-{q}"), "search": q }));
+    }
+    // Layout's write-throughs (overrides.js), in the orders the page sends them
+    let file = json!({ "accent": "#eeb407", "tintBorders": true });
+    let answers = json!({ "write_prefs": "$merge_prefs", "hyprctl_query": "int: 5\nset: true\n\ncustom type: 10 10 10 10\nset: true\n\nint: 2\nset: true\n\nint: 8\nset: true\n\nstr: dwindle\nset: true\n\nfloat: 0.500000\nset: true\n", "read_config": "" });
+    for (n, steps) in [
+        (
+            "layout-mount-then-gaps",
+            json!([{ "flow": "overrides.loadLayout" }, { "flow": "overrides.applyGaps" }]),
+        ),
+        (
+            "layout-scrolling-then-width",
+            json!([{ "flow": "overrides.loadLayout" }, { "flow": "overrides.setLayoutMode", "args": ["scrolling"] }, { "flow": "overrides.setColumnWidth", "args": [0.65] }]),
+        ),
+        (
+            "layout-bar",
+            json!([{ "flow": "overrides.setPrefs", "args": [{ "barEnabled": false }] }, { "flow": "overrides.setPrefs", "args": [{ "barLayout": "merged" }] }, { "flow": "overrides.setPrefs", "args": [{ "barShow": { "sound": false } }] }]),
+        ),
+        (
+            "layout-tiling-on",
+            json!([{ "flow": "overrides.setTiling", "args": [true] }]),
+        ),
+    ] {
+        add(
+            json!({ "name": format!("flow-{n}"), "steps": steps, "prefs": file, "file": file, "answers": answers }),
+        );
+    }
+    c
 }
 
 /// net: Network and Bluetooth have no hypr.js part; their parsers, if any.
@@ -482,8 +810,54 @@ fn cases_system() -> Vec<Value> {
 }
 
 /// The slices' functions (`None`: not theirs).
-fn call_desktop(_name: &str, _args: &[Value]) -> Option<Val> {
-    None
+fn call_desktop(name: &str, args: &[Value]) -> Option<Val> {
+    use settings_core::hypr::{apps, displays as hd, rules, shortcuts};
+    let a = |i: usize| args.get(i).map(arg).unwrap_or(Val::Null);
+    let n = |i: usize| a(i).to_number();
+    let list = |v: Val| match v {
+        Val::Arr(l) => l,
+        _ => Vec::new(),
+    };
+    let opt = |v: Val| (!matches!(v, Val::Null)).then_some(v);
+    Some(match name {
+        "hypr.specFromMonitor" => hd::spec_from_monitor(&a(0)),
+        "hypr.matchId" => hd::match_id(&a(0)).unwrap_or(Val::Null),
+        "hypr.keyFor" => s(hd::key_for(&list(a(0)))),
+        "hypr.modeRes" => s(hd::mode_res(&a(0).to_js_string())),
+        "hypr.modeHz" => Val::Num(hd::mode_hz(&a(0).to_js_string())),
+        "hypr.snapshot" => Val::Arr(hd::snapshot(&list(a(0)), &a(1))),
+        "hypr.luaArgs" => s(hd::lua_args(&a(0))),
+        "hypr.monitorsLuaText" => s(hd::monitors_lua_text(&a(0), &a(1).to_js_string())),
+        "hypr.verifyAgainst" => s(hd::verify_against(&list(a(0)), &list(a(1)))),
+        "hypr.modeMapFor" => hd::mode_map_for(opt(a(0)).as_ref(), opt(a(1)).as_ref()).to_val(),
+        "hypr.scaleValid" => Val::Bool(hd::scale_valid(n(0), n(1), n(2))),
+        "hypr.nearestValidScale" => Val::Num(hd::nearest_valid_scale(n(0), n(1), n(2))),
+        "hypr.scaleOptions" => Val::Arr(
+            hd::scale_options(&a(0).to_js_string(), n(1))
+                .into_iter()
+                .map(|o| Val::from_pairs([("label", s(o.label)), ("value", Val::Num(o.value))]))
+                .collect(),
+        ),
+        "hypr.specW" => Val::Num(hd::spec_w(&a(0))),
+        "hypr.specH" => Val::Num(hd::spec_h(&a(0))),
+        "hypr.regexEsc" => s(rules::regex_esc(&a(0).to_js_string())),
+        "hypr.windowRulesLuaText" => s(rules::window_rules_lua_text(&a(0))),
+        "hypr.shortcutsModel" => Val::Arr(
+            shortcuts::shortcuts_model(&a(0).to_js_string())
+                .iter()
+                .map(shortcuts::Line::to_val)
+                .collect(),
+        ),
+        "hypr.cleanExec" => {
+            let e = a(0);
+            s(apps::clean_exec(&if e.truthy() {
+                e.to_js_string()
+            } else {
+                String::new()
+            }))
+        }
+        _ => return None,
+    })
 }
 fn call_net(_name: &str, _args: &[Value]) -> Option<Val> {
     None

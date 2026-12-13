@@ -103,3 +103,21 @@ pub const APP_CATS: &[AppCat] = &[
 pub fn app_cat(key: &str) -> Option<&'static AppCat> {
     APP_CATS.iter().find(|c| c.key == key)
 }
+
+// ── cleanExec (the desktop slice: Startup apps) ─────────────────────────────
+
+/// `cleanExec(s)`: a desktop entry's Exec without its field codes (`%U`,
+/// `%f` …), trimmed — what Startup apps runs (`sh -c`) and compares. The
+/// caller passes `String(s || "")`.
+pub fn clean_exec(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '%' && chars.peek().is_some_and(char::is_ascii_alphabetic) {
+            chars.next();
+            continue;
+        }
+        out.push(c);
+    }
+    crate::js::trim(&out).to_string()
+}

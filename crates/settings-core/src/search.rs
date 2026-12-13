@@ -208,16 +208,116 @@ const ACCESSIBILITY: &[Row] = &[
 // ── Desktop (the desktop slice fills these) ─────────────────────────────────
 
 /// Layout.
-const LAYOUT: &[Row] = &[];
+const LAYOUT: &[Row] = &[
+    r("layout", "Tiling", "Windows", "floating tile stacking"),
+    r(
+        "layout",
+        "Tiling style",
+        "Windows",
+        "dwindle master scrolling monocle",
+    ),
+    r("layout", "Column width", "Windows", "scrolling"),
+    r(
+        "layout",
+        "Inner gaps",
+        "Gaps and borders",
+        "gap space padding",
+    ),
+    r(
+        "layout",
+        "Outer gaps",
+        "Gaps and borders",
+        "gap space margin",
+    ),
+    r(
+        "layout",
+        "Border width",
+        "Gaps and borders",
+        "border thickness",
+    ),
+    r(
+        "layout",
+        "Corner radius",
+        "Gaps and borders",
+        "rounding rounded corners",
+    ),
+    r("layout", "Top bar", "Top bar", "panel bar hide"),
+    r(
+        "layout",
+        "Bar and dock",
+        "Top bar",
+        "merged merge taskbar windows bottom full width one bar dock combine",
+    ),
+    r("layout", "Bar icons", "Top bar", "size bar height"),
+    r(
+        "layout",
+        "Fold the extras",
+        "Top bar",
+        "fold collapse hide tray icons arrow chevron overloaded minimize",
+    ),
+    r("layout", "Sound", "Status row", "volume bar"),
+    r("layout", "Microphone in use", "Status row", "mic bar"),
+    r("layout", "Network", "Status row", "wifi bar"),
+    r("layout", "Bluetooth", "Status row", "bar"),
+    r("layout", "Battery", "Status row", "bar percentage"),
+    r("layout", "Power profile", "Status row", "bar"),
+    r("layout", "Keyboard layout", "Status row", "bar language"),
+    r("layout", "System tray", "Status row", "tray bar icons"),
+    r("layout", "Tiling or floating", "Status row", "bar"),
+    r(
+        "layout",
+        "Plugins in the bar",
+        "Status row",
+        "plugins widgets komble",
+    ),
+    r(
+        "layout",
+        "Dock",
+        "Dock",
+        "dock taskbar launcher plugin displays monitors primary",
+    ),
+];
 
 /// Window rules.
-const WINDOWRULES: &[Row] = &[];
+const WINDOWRULES: &[Row] = &[r("windowrules", "Add rule", "", "workspace float tile app")];
 
 /// Displays.
-const DISPLAYS: &[Row] = &[];
+const DISPLAYS: &[Row] = &[
+    r(
+        "displays",
+        "Arrangement",
+        "Arrangement",
+        "arrange position drag monitors multiple",
+    ),
+    r(
+        "displays",
+        "Workspaces",
+        "Workspaces",
+        "separate shared multiple monitors",
+    ),
+    r("displays", "Resolution", "", "screen size pixels"),
+    r("displays", "Refresh rate", "", "hz fps"),
+    r("displays", "Scale", "", "hidpi zoom size fractional"),
+    r("displays", "Rotation", "", "rotate portrait orientation"),
+    r("displays", "Mirror", "", "duplicate clone projector"),
+    r(
+        "displays",
+        "Variable refresh rate",
+        "",
+        "vrr adaptive sync freesync gsync",
+    ),
+    r("displays", "10-bit color", "", "hdr color depth banding"),
+    r("displays", "Primary display", "", "main"),
+    r(
+        "displays",
+        "Reset displays",
+        "",
+        "wake profile black screen",
+    ),
+];
 
 /// Startup apps.
-const STARTUP: &[Row] = &[];
+const STARTUP: &[Row] = &[r("startup", "Add app", "", "autostart login launch")];
 
 /// Keyboard shortcuts (search.js lists no rows for it).
 const SHORTCUTS: &[Row] = &[];

@@ -1,0 +1,964 @@
+//! The hypr parity harness: the old page's JavaScript (ewe Settings 0.27.1,
+//! `src/lib/{hypr,overrides,animations,search,pages}.js`) and the Rust port
+//! answer the same cases, and the answers must be the same bytes.
+//!
+//! - With node and `src/lib` present (until the switch), `tests/parity/run.mjs`
+//!   runs the JavaScript live; its answers must also equal
+//!   `tests/parity/expected.json` (`PARITY_UPDATE=1 cargo test -p settings-core
+//!   --test hypr_parity` rewrites it after adding cases).
+//! - Without them (CI without node, after the switch) the Rust is held to
+//!   `expected.json`, the JavaScript's recorded answers.
+//!
+//! How to add a case: `tests/parity/README.md`.
+
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use settings_core::api::{Api, Recorder};
+use settings_core::flow::{Effects, Stores};
+use settings_core::hypr::{self, animations as ha, wallpapers};
+use settings_core::js::{self, Val};
+use settings_core::{animations, overrides, pages, search};
+
+// ---------------------------------------------------------------------------
+// The cases
+// ---------------------------------------------------------------------------
+
+/// A state file a person may have: custom, odd, or broken in the ways a
+/// hand-edited animations.json gets broken.
+fn odd_states() -> Vec<(&'static str, Value)> {
+    vec![
+        (
+            "custom",
+            json!({ "enabled": true, "global": { "ms": 420, "curve": "linear" }, "anims": {
+            "windows": { "on": true, "ms": 340, "curve": "spring", "style": "popin", "pct": 71.5 },
+            "windowsOut": { "on": false, "ms": 180, "curve": "quick", "style": "slide" },
+            "fade": { "on": true, "ms": 125, "curve": "easeInOutCubic" },
+            "workspaces": { "on": true, "ms": 280, "curve": "snap", "style": "slidevert" },
+            "layers": { "on": true, "ms": 200, "curve": "quick", "style": "popin" },
+            "border": { "on": true, "ms": 12.5, "curve": "easeOutQuint" } } }),
+        ),
+        (
+            "off",
+            json!({ "enabled": false, "global": { "ms": 300, "curve": "snap" } }),
+        ),
+        (
+            "retired",
+            json!({ "enabled": true, "anims": { "windows": { "curve": "overshoot" } } }),
+        ),
+        (
+            "retired-off",
+            json!({ "enabled": false, "global": { "curve": "overshoot" } }),
+        ),
+        (
+            "partial",
+            json!({ "anims": { "fade": { "ms": 400, "extra": "kept" }, "nope": { "on": true } } }),
+        ),
+        (
+            "strings",
+            json!({ "enabled": "yes", "global": { "ms": "280", "curve": 5 }, "anims": {
+            "windows": { "on": 1, "ms": "300", "curve": "snap", "style": "popin", "pct": "90" },
+            "fade": "quick", "border": { "on": true, "ms": null, "curve": null } } }),
+        ),
+        (
+            "missing",
+            json!({ "global": {}, "anims": { "windows": { "on": true, "curve": "spring", "style": 7 } } }),
+        ),
+        ("array", json!([1, 2])),
+        ("string-global", json!({ "global": "ab" })),
+        (
+            "smooth-copy",
+            json!({ "enabled": true, "global": { "ms": 900, "curve": "easeOutQuint" }, "anims": {
+            "windows": { "on": true, "ms": 500, "curve": "spring", "style": "popin", "pct": 88 },
+            "windowsOut": { "on": true, "ms": 300, "curve": "linear", "style": "popin", "pct": 88 },
+            "fade": { "on": true, "ms": 350, "curve": "quick" },
+            "workspaces": { "on": true, "ms": 500, "curve": "easeOutQuint", "style": "slide" },
+            "layers": { "on": true, "ms": 400, "curve": "easeOutQuint", "style": "fade" },
+            "border": { "on": true, "ms": 540, "curve": "easeOutQuint" } } }),
+        ),
+    ]
+}
+
+const MULTS: [f64; 7] = [1.0, 0.6, 2.0, 0.8, 3.0, 0.0, -1.0];
+
+/// The hyprctl `--batch getoption` answers the layout store is seeded from.
+fn batch_answers() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("plain", "int: 5\nset: true\n\ncustom type: 10 10 10 10\nset: true\n\nint: 2\nset: true\n\nint: 8\nset: true\n\nstr: scrolling\nset: true\n\nfloat: 0.600000\nset: true\n"),
+        ("crlf-gaps", "int: 4\r\n \t\n\nint: -3\n\n\nint: 1\n \nint: 0\n\nstr:   master\n\nfloat: .\n"),
+        ("short", "int: 7\n"),
+        ("empty", ""),
+        ("words", "no such option\n\nstr: \n\nfloat: x\n"),
+    ]
+}
+
+fn cases() -> Vec<Value> {
+    let mut c: Vec<Value> = Vec::new();
+    let mut add = |v: Value| c.push(v);
+
+    // ── helpers and tables ──────────────────────────────────────────────
+    for (i, s) in [r#"a\b"c"#, "plain", "", r#"\\"#, "ქართული \"q\""]
+        .iter()
+        .enumerate()
+    {
+        add(json!({ "name": format!("luaEsc-{i}"), "fn": "hypr.luaEsc", "args": [s] }));
+    }
+    for (i, s) in ["#3584e4", "#ff3584e4", "3584e4", "##ab", "", "#12345678x"]
+        .iter()
+        .enumerate()
+    {
+        add(json!({ "name": format!("hex6-{i}"), "fn": "hypr.hex6", "args": [s] }));
+    }
+    for k in [
+        "ANIM_CURVES",
+        "ANIM_LEAVES",
+        "ANIM_PRESETS",
+        "ANIM_STYLE_LABELS",
+        "ANIM_BASE",
+    ] {
+        add(json!({ "name": format!("const-{k}"), "const": format!("hypr.{k}") }));
+    }
+    add(json!({ "name": "const-PAGES", "const": "pages.PAGES" }));
+
+    // ── animations ──────────────────────────────────────────────────────
+    for m in MULTS.iter().chain(&[0.3, 7.0, 1.6, 2.5]) {
+        add(json!({ "name": format!("animLuaLines-{m}"), "fn": "hypr.animLuaLines", "args": [m] }));
+    }
+    add(json!({ "name": "defaultAnimState", "fn": "hypr.defaultAnimState", "args": [] }));
+    for p in ["snappy", "smooth", "minimal"] {
+        add(
+            json!({ "name": format!("fromPreset-{p}"), "fn": "hypr.animStateFromPreset", "args": [{ "$preset": p }] }),
+        );
+        add(
+            json!({ "name": format!("match-preset-{p}"), "fn": "hypr.animPresetMatch", "args": [{ "$preset-state": p }] }),
+        );
+    }
+    add(json!({ "name": "merge-null", "fn": "hypr.mergeAnimState", "args": [null] }));
+    add(json!({ "name": "merge-number", "fn": "hypr.mergeAnimState", "args": [5] }));
+    for (n, st) in odd_states() {
+        add(json!({ "name": format!("merge-{n}"), "fn": "hypr.mergeAnimState", "args": [st] }));
+        add(
+            json!({ "name": format!("match-{n}"), "fn": "hypr.animPresetMatch", "args": [{ "$merged": st }] }),
+        );
+        for m in MULTS {
+            add(
+                json!({ "name": format!("lines-{n}-{m}"), "fn": "hypr.animationsLuaLines", "args": [{ "$merged": st }, m] }),
+            );
+        }
+        add(
+            json!({ "name": format!("text-{n}"), "fn": "hypr.animationsLuaText", "args": [{ "$merged": st }, 1] }),
+        );
+    }
+    for (i, a) in [
+        json!({ "on": true, "ms": 280, "curve": "snap", "style": "popin", "pct": 92 }),
+        json!({ "on": true, "ms": 45, "curve": "spring" }),
+        json!({ "on": false, "ms": 280, "curve": "snap" }),
+        json!({ "on": true, "ms": 125, "curve": "linear", "style": "popin", "pct": 88.5 }),
+        json!({ "on": true, "ms": 999, "curve": "custom", "style": "slide" }),
+        json!({ "on": "x", "curve": "quick" }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for m in [1.0, 0.6, 0.0] {
+            add(
+                json!({ "name": format!("leaf-{i}-{m}"), "fn": "hypr.animLeafLua", "args": ["windows", a, m] }),
+            );
+        }
+        add(json!({ "name": format!("style-{i}"), "fn": "hypr.animStyleStr", "args": [a] }));
+    }
+
+    // ── wallpapers ──────────────────────────────────────────────────────
+    let confs = [
+        "# AUTO-GENERATED by Settings → Wallpaper. Do not edit by hand.\nmode=fit\nmute=0\n*=/a b/c.png\nDP-1=/d.mp4\n",
+        "mode=tile\nmute=1\nbackend=swaybg\neDP-1=\n=x\nnoequals\nHDMI-A-1=/x=y.jpg\n#c\n\n",
+        "",
+        "mute=true\r\nmode=center\r\nz=1\nA=2\nä=3\n𝔸=4\n\u{e000}=5\n",
+    ];
+    for (i, t) in confs.iter().enumerate() {
+        add(
+            json!({ "name": format!("parseWall-{i}"), "fn": "hypr.parseWallpapersConf", "args": [t] }),
+        );
+    }
+    add(
+        json!({ "name": "wallText-0", "fn": "hypr.wallpapersConfText", "args": ["fill", true, {}] }),
+    );
+    add(
+        json!({ "name": "wallText-1", "fn": "hypr.wallpapersConfText",
+        "args": ["fit", false, { "DP-1": "/b.png", "*": "/a.png", "eDP-1": "/c.webm", "Z": "/z", "ä": "/u", "𝔸": "/m", "\u{e000}": "/p" }] }),
+    );
+    for (i, p) in [
+        "/x/a.MP4",
+        "/x/a.webm",
+        "/x/a.gif",
+        "/x/a.GIF",
+        "/x/a.png",
+        "/x/mp4",
+        "/x/a.m4v",
+        "/x/a.mov.png",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("isVideo-{i}"), "fn": "hypr.isVideo", "args": [p] }));
+        add(json!({ "name": format!("isGif-{i}"), "fn": "hypr.isGif", "args": [p] }));
+    }
+
+    // ── Find a setting (over the rows this crate has) ───────────────────
+    for q in [
+        "dark",
+        "wi",
+        "glass",
+        "anim",
+        "contrast",
+        "Accent",
+        "speed",
+        "  ",
+        "zzzz",
+        "fine tune",
+        "window",
+        "opacity",
+        "tint",
+        "sound",
+        "text size",
+        "motion",
+        "wall",
+        "fit",
+        "a11y",
+        "Frappé",
+        "ewe dark",
+        "from wallpaper",
+        "border",
+        "bluetooth",
+        "network",
+        "look",
+        "pop",
+        "mute video",
+        "co",
+        "e",
+    ] {
+        add(json!({ "name": format!("search-{q}"), "search": q }));
+    }
+
+    // ── the flows (overrides.js, animations.js) ─────────────────────────
+    let file = json!({ "accent": "#eeb407", "tintBorders": true, "colorScheme": "light" });
+    let answers = |batch: &str| json!({ "write_prefs": "$merge_prefs", "hyprctl_query": batch, "read_config": "" });
+    for (bn, batch) in batch_answers() {
+        add(
+            json!({ "name": format!("flow-loadLayout-{bn}"), "steps": [{ "flow": "overrides.loadLayout" }],
+            "prefs": file, "file": file, "answers": answers(batch) }),
+        );
+        add(
+            json!({ "name": format!("flow-applyGaps-{bn}"), "steps": [{ "flow": "overrides.applyGaps" }],
+            "prefs": file, "file": file, "answers": answers(batch) }),
+        );
+    }
+    let plain = batch_answers()[0].1;
+    let flows: Vec<(&str, Value, Value)> = vec![
+        (
+            "setAccent",
+            json!([{ "flow": "overrides.setAccent", "args": ["#3584e4"] }]),
+            file.clone(),
+        ),
+        (
+            "setAccent-notint",
+            json!([{ "flow": "overrides.setAccent", "args": ["#ff3584e4"] }]),
+            json!({ "accent": "#eeb407" }),
+        ),
+        (
+            "setAccent-twice",
+            json!([{ "flow": "overrides.setAccent", "args": ["#3584e4"] }, { "flow": "overrides.setAccent", "args": ["#e01b24"] }]),
+            json!({ "tintBorders": 1 }),
+        ),
+        (
+            "applyBorder",
+            json!([{ "flow": "overrides.applyBorder" }]),
+            file.clone(),
+        ),
+        (
+            "applyBorder-noaccent",
+            json!([{ "flow": "overrides.applyBorder" }]),
+            json!({ "tintBorders": true }),
+        ),
+        (
+            "tint-then-border",
+            json!([{ "flow": "overrides.setPrefs", "args": [{ "tintBorders": true }] }, { "flow": "overrides.applyBorder" }]),
+            json!({ "accent": "#26a269" }),
+        ),
+        (
+            "setTransparency-on",
+            json!([{ "flow": "overrides.setTransparency", "args": [true] }]),
+            file.clone(),
+        ),
+        (
+            "setTransparency-off",
+            json!([{ "flow": "overrides.setTransparency", "args": [false] }]),
+            file.clone(),
+        ),
+        (
+            "setAnimationSpeed-legacy",
+            json!([{ "flow": "overrides.setAnimationSpeed", "args": [2] }]),
+            file.clone(),
+        ),
+        (
+            "setAnimationSpeed-slow",
+            json!([{ "flow": "overrides.setAnimationSpeed", "args": [0.6] }]),
+            file.clone(),
+        ),
+        (
+            "setLayoutMode-scrolling",
+            json!([{ "flow": "overrides.setLayoutMode", "args": ["scrolling"] }]),
+            file.clone(),
+        ),
+        (
+            "setLayoutMode-master",
+            json!([{ "flow": "overrides.setLayoutMode", "args": ["master"] }]),
+            file.clone(),
+        ),
+        (
+            "setColumnWidth",
+            json!([{ "flow": "overrides.setColumnWidth", "args": [0.75] }]),
+            file.clone(),
+        ),
+        (
+            "setTiling-off",
+            json!([{ "flow": "overrides.setTiling", "args": [false] }]),
+            file.clone(),
+        ),
+        (
+            "setCursor",
+            json!([{ "flow": "overrides.setCursor", "args": [{ "cursorSize": 32, "cursorColor": "black" }] }]),
+            file.clone(),
+        ),
+        (
+            "setColorScheme",
+            json!([{ "flow": "overrides.setColorScheme", "args": ["dark"] }]),
+            json!({}),
+        ),
+        (
+            "loadAnim-none",
+            json!([{ "flow": "animations.loadAnim" }]),
+            file.clone(),
+        ),
+        (
+            "applyAnim-preset",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.applyAnim", "args": [{ "$preset-state": "smooth" }, "Smooth applied"] }]),
+            file.clone(),
+        ),
+        (
+            "patchLeaf",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.patchLeaf", "args": ["fade", { "ms": 400 }] }, { "flow": "animations.patchLeaf", "args": ["windows", { "style": "slide" }] }]),
+            file.clone(),
+        ),
+        (
+            "speed-after-owned",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.patchLeaf", "args": ["border", { "on": false }] }, { "flow": "overrides.setAnimationSpeed", "args": [0.6] }]),
+            file.clone(),
+        ),
+        (
+            "reapply-unowned",
+            json!([{ "flow": "animations.reapplyForSpeed" }]),
+            json!({ "animationSpeed": 2 }),
+        ),
+    ];
+    for (n, steps, prefs) in flows {
+        add(
+            json!({ "name": format!("flow-{n}"), "steps": steps, "prefs": prefs, "file": prefs, "answers": answers(plain) }),
+        );
+    }
+    // a file on disk: the page owns animations (read_config answers it)
+    let custom = odd_states()[0].1.to_string();
+    let a_owned =
+        json!({ "write_prefs": "$merge_prefs", "hyprctl_query": plain, "read_config": custom });
+    for (n, steps) in [
+        ("owned-load", json!([{ "flow": "animations.loadAnim" }])),
+        (
+            "owned-speed",
+            json!([{ "flow": "overrides.setAnimationSpeed", "args": [2] }]),
+        ),
+        (
+            "owned-reapply",
+            json!([{ "flow": "animations.reapplyForSpeed" }]),
+        ),
+        (
+            "owned-patch",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.patchLeaf", "args": ["windows", { "pct": 60 }] }]),
+        ),
+    ] {
+        add(
+            json!({ "name": format!("flow-{n}"), "steps": steps, "prefs": file, "file": file, "answers": a_owned }),
+        );
+    }
+    // failures: what reaches the banner, what throws
+    let fail = |cmd: &str| {
+        let mut a = answers(plain);
+        a[cmd] = json!({ "$error": format!("{cmd} said no") });
+        a
+    };
+    for (n, steps, cmd) in [
+        (
+            "evals-fail",
+            json!([{ "flow": "overrides.applyGaps" }]),
+            "run_evals",
+        ),
+        (
+            "conf-fail",
+            json!([{ "flow": "overrides.applyGaps" }]),
+            "set_conf",
+        ),
+        (
+            "prefs-fail",
+            json!([{ "flow": "overrides.setAccent", "args": ["#3584e4"] }]),
+            "write_prefs",
+        ),
+        (
+            "colorscheme-fail",
+            json!([{ "flow": "overrides.setAccent", "args": ["#3584e4"] }]),
+            "apply_colorscheme",
+        ),
+        (
+            "hyprctl-fail",
+            json!([{ "flow": "overrides.applyBorder" }]),
+            "hyprctl_query",
+        ),
+        (
+            "write-fail",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.patchLeaf", "args": ["fade", { "on": false }] }]),
+            "write_config",
+        ),
+        (
+            "poke-fail",
+            json!([{ "flow": "animations.loadAnim" }, { "flow": "animations.applyAnim", "args": [{ "$preset-state": "minimal" }, "Minimal applied"] }]),
+            "poke_shell",
+        ),
+        (
+            "read-fail",
+            json!([{ "flow": "animations.reapplyForSpeed" }]),
+            "read_config",
+        ),
+        (
+            "reload-fail",
+            json!([{ "flow": "overrides.setTiling", "args": [true] }]),
+            "hyprctl_reload",
+        ),
+    ] {
+        add(
+            json!({ "name": format!("flow-{n}"), "steps": steps, "prefs": file, "file": file, "answers": fail(cmd) }),
+        );
+    }
+    c
+}
+
+// ---------------------------------------------------------------------------
+// The Rust side
+// ---------------------------------------------------------------------------
+
+/// The case's argument sugar, as run.mjs resolves it.
+fn arg(a: &Value) -> Val {
+    if let Some(p) = a.get("$preset-state").and_then(Value::as_str) {
+        return ha::anim_state_from_preset(ha::preset(p).unwrap());
+    }
+    if let Some(st) = a.get("$merged") {
+        return ha::merge_anim_state(Some(&Val::from_value(st)));
+    }
+    Val::from_value(a)
+}
+
+fn s(v: impl Into<String>) -> Val {
+    Val::Str(v.into())
+}
+
+fn lines(l: Vec<String>) -> Val {
+    Val::Arr(l.into_iter().map(Val::Str).collect())
+}
+
+fn curve_val(c: &ha::Curve) -> Val {
+    let mut o = Val::from_pairs([("id", s(c.id)), ("label", s(c.label))]);
+    match c.shape {
+        ha::Shape::Bezier(p) => o.set(
+            "pts",
+            Val::Arr(
+                p.iter()
+                    .map(|xy| Val::Arr(vec![Val::Num(xy[0]), Val::Num(xy[1])]))
+                    .collect(),
+            ),
+        ),
+        ha::Shape::Spring {
+            mass,
+            stiffness,
+            dampening,
+        } => o.set(
+            "spring",
+            Val::from_pairs([
+                ("mass", Val::Num(mass)),
+                ("stiffness", Val::Num(stiffness)),
+                ("dampening", Val::Num(dampening)),
+            ]),
+        ),
+    }
+    o
+}
+
+/// icons.js' names for the rail's icons → the Lucide names pages.rs uses
+/// (the codepoints are the same glyphs).
+const JS_ICONS: [(&str, &str); 19] = [
+    ("palette", "palette"),
+    ("image", "image"),
+    ("gauge", "gauge"),
+    ("accessibility", "accessibility"),
+    ("layout", "layout-dashboard"),
+    ("windowRules", "layout-grid"),
+    ("monitor", "monitor"),
+    ("rocket", "rocket"),
+    ("command", "command"),
+    ("wifi", "wifi"),
+    ("bluetooth", "bluetooth"),
+    ("keyboard", "keyboard"),
+    ("power", "power"),
+    ("saver", "moon-star"),
+    ("apps", "app-window"),
+    ("globe", "globe"),
+    ("languages", "languages"),
+    ("user", "user"),
+    ("cpu", "cpu"),
+];
+
+fn constant(name: &str) -> Val {
+    match name {
+        "hypr.ANIM_CURVES" => Val::Arr(ha::ANIM_CURVES.iter().map(curve_val).collect()),
+        "hypr.ANIM_LEAVES" => Val::Arr(
+            ha::ANIM_LEAVES
+                .iter()
+                .map(|l| {
+                    Val::from_pairs([
+                        ("leaf", s(l.leaf)),
+                        ("label", s(l.label)),
+                        (
+                            "styles",
+                            l.styles.map_or(Val::Null, |st| {
+                                Val::Arr(st.iter().map(|x| s(*x)).collect())
+                            }),
+                        ),
+                    ])
+                })
+                .collect(),
+        ),
+        "hypr.ANIM_PRESETS" => Val::Arr(
+            ha::ANIM_PRESETS
+                .iter()
+                .map(|p| {
+                    let st = ha::anim_state_from_preset(p);
+                    Val::from_pairs([
+                        ("id", s(p.id)),
+                        ("name", s(p.name)),
+                        ("sub", s(p.sub)),
+                        ("global", st.get("global").unwrap().clone()),
+                        ("anims", st.get("anims").unwrap().clone()),
+                    ])
+                })
+                .collect(),
+        ),
+        "hypr.ANIM_STYLE_LABELS" => Val::from_pairs(
+            ["", "popin", "slide", "slidevert", "fade"]
+                .map(|k| (k, s(ha::style_label(k).unwrap()))),
+        ),
+        "hypr.ANIM_BASE" => Val::Arr(
+            ha::ANIM_BASE
+                .iter()
+                .map(|a| {
+                    let mut o = Val::from_pairs([
+                        ("leaf", s(a.leaf)),
+                        ("s", Val::Num(a.s)),
+                        ("bz", s(a.bz)),
+                    ]);
+                    if !a.style.is_empty() {
+                        o.set("style", s(a.style));
+                    }
+                    o
+                })
+                .collect(),
+        ),
+        "pages.PAGES" => Val::Arr(
+            pages::PAGES
+                .iter()
+                .map(|p| {
+                    let icon = JS_ICONS
+                        .iter()
+                        .find(|(_, l)| *l == p.icon)
+                        .map_or("?", |(j, _)| j);
+                    Val::from_pairs([
+                        ("id", s(p.id)),
+                        ("label", s(p.label)),
+                        ("icon", s(icon)),
+                        ("group", s(p.group)),
+                    ])
+                })
+                .collect(),
+        ),
+        other => panic!("no constant {other}"),
+    }
+}
+
+fn call(name: &str, args: &[Value]) -> Val {
+    let a = |i: usize| args.get(i).map(arg).unwrap_or(Val::Null);
+    let n = |i: usize| a(i).to_number();
+    match name {
+        "hypr.luaEsc" => s(hypr::lua_esc(&a(0).to_js_string())),
+        "hypr.hex6" => s(hypr::hex6(&a(0).to_js_string())),
+        "hypr.animLuaLines" => lines(ha::anim_lua_lines(n(0))),
+        "hypr.defaultAnimState" => ha::default_anim_state(),
+        "hypr.animStateFromPreset" => {
+            let id = args[0]["$preset"].as_str().unwrap();
+            ha::anim_state_from_preset(ha::preset(id).unwrap())
+        }
+        "hypr.mergeAnimState" => {
+            let st = a(0);
+            ha::merge_anim_state(if matches!(st, Val::Null) {
+                None
+            } else {
+                Some(&st)
+            })
+        }
+        "hypr.animPresetMatch" => s(ha::anim_preset_match(&a(0))),
+        "hypr.animationsLuaLines" => lines(ha::animations_lua_lines(&a(0), n(1))),
+        "hypr.animationsLuaText" => s(ha::animations_lua_text(&a(0), n(1))),
+        "hypr.animLeafLua" => s(ha::anim_leaf_lua(&a(0).to_js_string(), &a(1), n(2))),
+        "hypr.animStyleStr" => ha::anim_style_str(&a(0)),
+        "hypr.parseWallpapersConf" => {
+            let c = wallpapers::parse_wallpapers_conf(&a(0).to_js_string());
+            Val::from_pairs([
+                (
+                    "map",
+                    Val::from_pairs(c.map.into_iter().map(|(k, v)| (k, Val::Str(v)))),
+                ),
+                ("mode", s(c.mode)),
+                ("mute", Val::Bool(c.mute)),
+            ])
+        }
+        "hypr.wallpapersConfText" => {
+            let map: Vec<(String, String)> = a(2)
+                .entries()
+                .into_iter()
+                .map(|(k, v)| (k, v.to_js_string()))
+                .collect();
+            s(wallpapers::wallpapers_conf_text(
+                &a(0).to_js_string(),
+                a(1).truthy(),
+                &map,
+            ))
+        }
+        "hypr.isVideo" => Val::Bool(wallpapers::is_video(&a(0).to_js_string())),
+        "hypr.isGif" => Val::Bool(wallpapers::is_gif(&a(0).to_js_string())),
+        other => panic!("no function {other} in the Rust dispatch — add its arm"),
+    }
+}
+
+/// A steps case through the Rust flows, on a recorder answering as run.mjs'
+/// stand-in does.
+fn flows(case: &Value) -> Value {
+    let rec = Recorder::new();
+    let file = Arc::new(Mutex::new(case["file"].clone()));
+    if let Some(answers) = case["answers"].as_object() {
+        for (cmd, ans) in answers {
+            if ans == "$merge_prefs" {
+                let file = file.clone();
+                rec.answer_with(cmd, move |args| {
+                    let mut f = file.lock().unwrap();
+                    if let (Some(o), Some(p)) = (f.as_object_mut(), args["patch"].as_object()) {
+                        for (k, v) in p {
+                            o.insert(k.clone(), v.clone());
+                        }
+                    }
+                    Ok(f.clone())
+                });
+            } else if let Some(e) = ans.get("$error").and_then(Value::as_str) {
+                rec.fail(cmd, e);
+            } else {
+                rec.answer(cmd, ans.clone());
+            }
+        }
+    }
+    let api = Api::fake(rec.clone());
+    let mut st = Stores::default();
+    st.set_prefs(case["prefs"].clone());
+    let mut fx = Effects::default();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        for step in case["steps"].as_array().unwrap() {
+            let args: Vec<Value> = step["args"].as_array().cloned().unwrap_or_default();
+            let flow = step["flow"].as_str().unwrap();
+            let r: Result<(), String> = match flow {
+                "overrides.loadLayout" => {
+                    overrides::load_layout(&api, &mut st).await;
+                    Ok(())
+                }
+                "overrides.applyGaps" => overrides::apply_gaps(&api, &mut st, &mut fx).await,
+                "overrides.applyBorder" => overrides::apply_border(&api, &mut st, &mut fx).await,
+                "overrides.writeUserLua" => overrides::write_user_lua(&api, &mut st).await,
+                "overrides.setPrefs" => overrides::set_prefs(&api, &mut st, args[0].clone()).await,
+                "overrides.setAccent" => {
+                    overrides::set_accent(&api, &mut st, &mut fx, args[0].as_str().unwrap()).await
+                }
+                "overrides.setTransparency" => {
+                    overrides::set_transparency(&api, &mut st, arg(&args[0]).truthy()).await
+                }
+                "overrides.setAnimationSpeed" => {
+                    overrides::set_animation_speed(
+                        &api,
+                        &mut st,
+                        &mut fx,
+                        arg(&args[0]).to_number(),
+                    )
+                    .await
+                }
+                "overrides.setLayoutMode" => {
+                    overrides::set_layout_mode(&api, &mut st, &mut fx, args[0].as_str().unwrap())
+                        .await
+                }
+                "overrides.setColumnWidth" => {
+                    overrides::set_column_width(&api, &mut st, &mut fx, arg(&args[0]).to_number())
+                        .await
+                }
+                "overrides.setTiling" => {
+                    overrides::set_tiling(&api, &mut st, &mut fx, arg(&args[0]).truthy()).await
+                }
+                "overrides.setCursor" => {
+                    overrides::set_cursor(&api, &mut st, &mut fx, args[0].clone()).await
+                }
+                "overrides.setColorScheme" => {
+                    overrides::set_color_scheme(&api, &mut st, &mut fx, args[0].as_str().unwrap())
+                        .await
+                }
+                "animations.loadAnim" => {
+                    animations::load_anim(&api, &mut st).await;
+                    Ok(())
+                }
+                "animations.applyAnim" => {
+                    let msg = args.get(1).and_then(Value::as_str).unwrap_or("Applied");
+                    animations::apply_anim(&api, &mut st, &mut fx, arg(&args[0]), msg).await;
+                    Ok(())
+                }
+                "animations.patchLeaf" => {
+                    animations::patch_leaf(
+                        &api,
+                        &mut st,
+                        &mut fx,
+                        args[0].as_str().unwrap(),
+                        &arg(&args[1]),
+                    )
+                    .await;
+                    Ok(())
+                }
+                "animations.reapplyForSpeed" => {
+                    animations::reapply_for_speed(&api, &mut st, &mut fx).await;
+                    Ok(())
+                }
+                other => panic!("no flow {other} in the Rust dispatch — add its arm"),
+            };
+            if let Err(e) = r {
+                fx.errors.push(format!("throw: {e}"));
+            }
+        }
+    });
+    let l = &st.layout;
+    json!({
+        "calls": rec.calls().into_iter().map(|(c, a)| json!([c, a])).collect::<Vec<_>>(),
+        "prefs": st.prefs,
+        "layout": { "gapsIn": js::num_json(l.gaps_in), "gapsOut": js::num_json(l.gaps_out),
+            "borderSize": js::num_json(l.border_size), "rounding": js::num_json(l.rounding),
+            "mode": l.mode, "columnWidth": js::num_json(l.column_width) },
+        "anim_json": st.anim.as_ref().map_or_else(|| "null".to_string(), |v| v.stringify(0)),
+        "toasts": fx.said.iter().map(|t| json!({ "message": t.message, "tone": t.tone.name() })).collect::<Vec<_>>(),
+        "errors": fx.errors,
+    })
+}
+
+/// What the Rust answers a case, as the JSON text run.mjs would print.
+fn rust(case: &Value) -> String {
+    if let Some(f) = case["fn"].as_str() {
+        let args = case["args"].as_array().cloned().unwrap_or_default();
+        return call(f, &args).stringify(0);
+    }
+    if let Some(k) = case["const"].as_str() {
+        return constant(k).stringify(0);
+    }
+    if let Some(q) = case["search"].as_str() {
+        let r: Vec<Value> = search::find(q, 40)
+            .iter()
+            .map(|e| json!([e.key, e.place]))
+            .collect();
+        return Value::Array(r).to_string();
+    }
+    flows(case).to_string()
+}
+
+// ---------------------------------------------------------------------------
+// The harness
+// ---------------------------------------------------------------------------
+
+fn here() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The old page's logic, while it is in the tree.
+fn js_lib() -> Option<PathBuf> {
+    let lib = here().join("../../src/lib");
+    lib.join("hypr.js").is_file().then_some(lib)
+}
+
+/// The JavaScript's answers, live (`None` without node or src/lib).
+fn run_node(cases: &[Value]) -> Option<Vec<(String, String)>> {
+    let lib = js_lib()?;
+    let mut child = Command::new("node")
+        .arg(here().join("tests/parity/run.mjs"))
+        .arg(&lib)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .ok()?;
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        stdin
+            .write_all(Value::Array(cases.to_vec()).to_string().as_bytes())
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "run.mjs failed");
+    let v: Value = serde_json::from_slice(&out.stdout).expect("run.mjs prints JSON");
+    Some(
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["name"].as_str().unwrap().to_string(),
+                    r["json"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect(),
+    )
+}
+
+fn expected_path() -> PathBuf {
+    here().join("tests/parity/expected.json")
+}
+
+fn read_expected() -> Vec<(String, String)> {
+    let text = std::fs::read_to_string(expected_path()).unwrap_or_else(|_| "{}".into());
+    let v: Value = serde_json::from_str(&text).expect("expected.json is JSON");
+    v.as_object()
+        .map(|o| {
+            o.iter()
+                .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Null-valued keys out (JavaScript's `undefined` never reached the bridge;
+/// the Rust json! writes `None` as null) — what both sides sent is the same.
+fn strip_nulls(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            o.retain(|_, x| !x.is_null());
+            o.values_mut().for_each(strip_nulls);
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_nulls),
+        _ => {}
+    }
+}
+
+#[test]
+fn rust_matches_the_old_javascript() {
+    let cases = cases();
+    let names: Vec<String> = cases
+        .iter()
+        .map(|c| c["name"].as_str().unwrap().to_string())
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    for n in &names {
+        assert!(seen.insert(n), "case {n} twice");
+    }
+    // the search cases carry the rows the Rust index has (run.mjs filters the
+    // JavaScript's to them)
+    let keep: Vec<String> = search::index().iter().map(|e| e.key.clone()).collect();
+    let cases: Vec<Value> = cases
+        .into_iter()
+        .map(|mut c| {
+            if c.get("search").is_some() {
+                c["keep"] = json!(keep);
+            }
+            c
+        })
+        .collect();
+
+    let live = run_node(&cases);
+    let mut expected = read_expected();
+    match &live {
+        Some(js) if std::env::var_os("PARITY_UPDATE").is_some() => {
+            let o: serde_json::Map<String, Value> = js
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            let text = serde_json::to_string_pretty(&Value::Object(o)).unwrap() + "\n";
+            std::fs::write(expected_path(), text).unwrap();
+            expected = js.clone();
+        }
+        Some(js) => {
+            let stale: Vec<&String> = js
+                .iter()
+                .filter(|(k, v)| expected.iter().find(|(e, _)| e == k).map(|(_, ev)| ev) != Some(v))
+                .map(|(k, _)| k)
+                .collect();
+            assert!(
+                stale.is_empty(),
+                "tests/parity/expected.json is behind the JavaScript for {} cases (first: {:?}) — run \
+                 PARITY_UPDATE=1 cargo test -p settings-core --test hypr_parity",
+                stale.len(),
+                stale.first()
+            );
+        }
+        None => eprintln!("hypr_parity: no node or no src/lib — holding the Rust to expected.json"),
+    }
+    let truth = live.unwrap_or(expected);
+
+    let mut failures = Vec::new();
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let Some((_, js)) = truth.iter().find(|(n, _)| n == name) else {
+            failures.push(format!(
+                "{name}: no JavaScript answer (PARITY_UPDATE=1 with node)"
+            ));
+            continue;
+        };
+        let ours = rust(case);
+        let same = if case.get("steps").is_some() {
+            let (mut a, mut b): (Value, Value) = (
+                serde_json::from_str(js).unwrap(),
+                serde_json::from_str(&ours).unwrap(),
+            );
+            strip_nulls(&mut a);
+            strip_nulls(&mut b);
+            a == b
+        } else {
+            *js == ours
+        };
+        if !same {
+            failures.push(format!("{name}:\n  js:   {js}\n  rust: {ours}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "{} of {} cases differ:\n{}",
+        failures.len(),
+        cases.len(),
+        failures.join("\n")
+    );
+}

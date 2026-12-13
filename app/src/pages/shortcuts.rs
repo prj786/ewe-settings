@@ -1,0 +1,39 @@
+//! Shortcuts — not ported yet: the **desktop** slice ports Shortcuts.svelte here
+//! (`docs/SETTINGS-LIBEWE.md`, "Phase 2: the split"). Until then the page
+//! shows its title and a plain note.
+
+use ewe::prelude::*;
+
+use super::{Layers, PageId};
+use crate::app::Message;
+use crate::cx::Cx;
+
+#[derive(Default)]
+pub struct State;
+
+#[derive(Debug, Clone)]
+pub enum Msg {}
+
+pub fn open(_st: &mut State, _cx: &mut Cx) -> Task<Message> {
+    Task::none()
+}
+
+pub fn update(_st: &mut State, _cx: &mut Cx, msg: Msg) -> Task<Message> {
+    match msg {}
+}
+
+pub fn view<'a>(_st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
+    crate::parts::placeholder(cx, PageId::Shortcuts)
+}
+
+pub fn layers<'a>(_st: &'a State, _cx: &'a Cx) -> Layers<'a> {
+    Layers::default()
+}
+
+pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
+    Subscription::none()
+}
+
+pub fn scene(_st: &mut State, _cx: &mut Cx, _scene: &str) -> Task<Message> {
+    Task::none()
+}

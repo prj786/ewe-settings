@@ -25,6 +25,12 @@ use crate::{addons, backend, language, shell};
 pub trait Fake: Send + Sync {
     /// What `cmd` with `args` answers (the JSON the command would return).
     fn invoke(&self, cmd: &str, args: &Value) -> Result<Value, String>;
+
+    /// Whether `cmd` never answers (a page's "Reading…" state, held for a
+    /// screenshot).
+    fn hangs(&self, _cmd: &str, _args: &Value) -> bool {
+        false
+    }
 }
 
 #[derive(Clone)]
@@ -66,7 +72,12 @@ impl Api {
     pub async fn invoke(&self, cmd: &str, args: Value) -> Result<Value, String> {
         match &self.0 {
             Inner::Real => real(cmd, args).await,
-            Inner::Fake(f) => f.invoke(cmd, &args),
+            Inner::Fake(f) => {
+                if f.hangs(cmd, &args) {
+                    std::future::pending::<()>().await;
+                }
+                f.invoke(cmd, &args)
+            }
         }
     }
 

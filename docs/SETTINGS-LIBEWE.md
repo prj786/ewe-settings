@@ -500,8 +500,14 @@ scripts/mock-shots.sh --list > /dev/null      # the scene table (scripts/scenes.
 for v in dark light; do mkdir -p $S/theme-$v/quickshell
   ../ewe/bin/ewe-theme build --conf /nonexistent --scheme ewe-$v \
     --json $S/theme-$v/quickshell/theme-tokens.json --css /dev/null; done
-# the app: every --shot scene in both themes into $S/new/<scene>-<theme>.png (phase 1's shots.sh)
+# the app: every --shot scene in both themes into $S/new/<scene>-<theme>.png (phase 1's shots.sh:
+# app-theme-<v>[-a11y] dirs made with ewe-theme build, the two a11y scenes in the a11y theme,
+# -w<W> scenes at W×700, -w880 at 880×620; ~2.5 s a shot)
+cargo build --profile fast -p ewe-settings-next
+scripts/shots.sh target/fast/ewe-settings-next $S                      # every scene of scenes.md
+scripts/shots.sh target/fast/ewe-settings-next $S wallpaper wallpaper-w560   # some
 python3 -I scripts/side.py $S       # $S/side/<scene>-<theme>.png: old | new, and the diff below
+python3 -I scripts/side.py $S appearance-dark find-results-light   # some
 # speed and memory, back to back (headless cage, throwaway home, every system tool refused)
 PERF_PAGES=all scripts/measure.sh /usr/bin/ewe-settings $S/theme-dark
 PERF_PAGES=all scripts/measure.sh target/release/ewe-settings-next $S/theme-dark
@@ -563,11 +569,62 @@ test, not a number to quote.
 
 ## Known differences from 0.27.1
 
-(phase 3.)
+Intended (decided):
+- **`monitors.lua`** follows the shell's current `HyprMon.qml luaArgs` (always `disabled = false`,
+  `transform`, `mirror = ""`), not hypr.js — the lead's decision: both writers agree again (desktop
+  slice). Every other hypr.js output is byte-identical (the parity harness).
+- **The last Glass opacity** lives in `$XDG_STATE_HOME/ewe-settings-next/last-glass.json` (libewe's
+  app-state helper; `ewe-settings/` after the switch), not WebKit's localStorage: what 0.27.1
+  remembered is not carried over (it falls back to 80 %, as a fresh 0.27.1 does).
+- **Custom… (accent)** opens a small hex popover in the window (a field + Apply), not the GTK colour
+  chooser: iced has no colour-chooser portal and a GTK dependency is what the port removes.
+
+Accepted (toolkit), Look group:
+- Text is rasterised by tiny-skia, not WebKit: glyphs sit ~1 px higher and antialias differently
+  (most of the 2–5 % pixel difference beside the references); segmented items are ~1 px narrower.
+- libewe's field says "Optional" where 0.27.1 said "optional" (the import sheet's Name).
+- Focus rings: the control Find reveals and a dialog's first button (Cancel) show the ring at once
+  (libewe moves focus programmatically; WebKit's `:focus-visible` shows it only after a key).
+- The reveal scrolls at once (iced's `snap_to`/`scroll_to` do not animate); the 2.4 s mark is
+  the same.
+- In the results list, Up on the first result wraps to the last (libewe's focus group) instead of
+  going back to the field (Down from the field and Esc behave as 0.27.1).
+- The toast's timer line runs in shots (libewe's toast has no "hold"); 0.27.1's shots freeze it.
+- The page's scrollbar is iced's (always there while the page overflows), not WebKit's overlay.
+
+Temporary (until the slices land): Find a setting knows only the Look rows (the other 15 pages'
+tables are empty), so `find-results*` list fewer rows than the references; the 15 other pages are
+placeholders.
 
 ## Gotchas
 
 (as found.)
+
+Phase 1 (the app):
+- **iced's borders take no room; CSS's do** (`box-sizing: border-box` with padding inside the
+  border). A box that must be the CSS size adds the border width to its padding: the list well
+  (`parts::well`: padding xs + border_1), the scheme cards (s + border_2), the pane (border_1 around
+  it — without it the wallpaper grid fits 4 columns where 0.27.1 fits 3 at 700 px).
+- **A zero-size `space()` is dropped from layout**: a row's min height (40/48) is a 1 px wide
+  strut, the row's left padding one less.
+- **No tokio reactor in `update`**: a `tokio::time::sleep` made there panics ("no reactor
+  running"); create it inside the task's async block (`app::after(duration, message)`).
+- **Flex-shrink in the rail**: App.svelte's brand row gives up its height when the rail is taller
+  than the window (and shrinks with the results while searching) — `rail::view` computes it; the
+  rest scrolls with a hidden scrollbar.
+- **The token lint flags hex strings anywhere in `app/src`**, data included: the demo's scheme
+  colours live in `app/demo/scenes.json`; a colour the data names (an accent, a scheme's swatch) is
+  parsed by `cx::data_colour` (one allowed `Rgba::parse`).
+- **JavaScript numbers**: `serde_json` prints `6.0` where JSON.stringify prints `6`
+  (`js::num_json`); `toFixed` rounds half-up on the exact binary value; `parseInt("12px")` is 12;
+  key order is insertion order (`js::Val`, serde_json's `preserve_order` deliberately off — the
+  real ewe.conf reads must not depend on it).
+- **Tests**: the window probes the shell late (`shell_running`); `run.settle(..)` before
+  `tap.take()` or the next test's calls start with it. `Row::sub` keeps its Svelte name
+  (`#[allow(clippy::should_implement_trait)]`).
+- **Scenes**: the page's first group has no top margin (`.page > * + .group`) unless the shell's
+  alert is above it; a scene that scrolls waits for the page's data (`demo::scroll_end`), the
+  reveal for its row (4 s, then the group, then the top).
 
 Phase 0:
 - **The window rule matches the title**, not the class (`hyprland.lua:808-814`, `^ewe [Ss]ettings$`
@@ -589,6 +646,28 @@ Phase 0:
 - Shot scripting: bits-ui Select and dropdown Menu triggers open on `pointerdown` (a `click` after
   it shuts a Menu again); Select items pick on `pointerup`; Sheets and Dialogs open on `click`.
   Wallpaper thumbnails are `loading="lazy"`: off-screen ones never load in a shot.
+
+## libewe asks (from this port, for the lead)
+
+Built app-side for now; each would let a page drop its own copy:
+1. A public **dashed border** box (CSS `border-style: dashed`): `style::dashed` draws one on a canvas.
+2. **inline_alert** with a description in text-secondary, a title at weight 500, Settings' glyphs
+   (check-circle-2 / alert-triangle / alert-circle / info) and no title at all (`parts::Alert`).
+3. **accent_picker** without its "+" swatch but showing a custom colour's swatch, and an
+   `on_custom` that is not the GTK chooser (`appearance::accent_row`).
+4. A **list well with CSS box sizing** (padding inside the border, dividers between rows)
+   (`parts::well`).
+5. **Layout**: a flex-wrap "fold" (the trail drops under the lead when narrow: `grid::fold`) and an
+   auto-fill grid `repeat(auto-fill, minmax(min, 1fr))` with an aspect ratio (`grid::fill_grid`).
+6. A **page header** that folds its action under the title (`parts::page`).
+7. **switch** with an accessible name and no visible label (rows label the switch themselves).
+8. **side_nav with a search field** and results in place of the groups (`rail.rs`): Settings and
+   Komble both want it.
+9. **text_field**: the "optional" wording in lower case (0.27.1's), or a way to set it.
+10. **Toasts**: hold/pause the timer (shots; hover).
+11. **menu trigger** that shows on row hover (the scheme card's ⋯: `mouse_area` + state here).
+12. A **focus without a ring** (programmatic focus that shows the ring only after a key), and
+    a smooth `scroll_to`.
 
 ## Status
 

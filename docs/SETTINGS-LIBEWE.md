@@ -565,6 +565,25 @@ test, not a number to quote.
 
 (phase 3.)
 
+Desktop slice (phase 2):
+
+- **monitors.lua and the live `hl.monitor(…)` follow the shell's current `HyprMon.qml luaArgs`
+  — an intended fix** (lead's decision): every enabled output says `disabled = false`, its
+  `transform` (0 too) and `mirror = ""` (ends a mirror); 0.27.1 left them out, so it and the shell
+  wrote different files for the same profiles and "Mirror: Off" / rotation back to Normal /
+  relighting a lid-blanked panel could be ignored by Hyprland 0.57 (it merges into the rule it
+  holds). `settings_core::hypr::displays::lua_args` is held to the QML's own function under node
+  (`lua_args_matches_hyprmon_qml_when_ewe_is_beside_this_repo`); every other displays function is
+  byte-identical to hypr.js (tests/hypr_parity.rs).
+- "Keep these display settings?": the countdown's number is in the body font, not Geist Mono
+  tabular (libewe's dialog description is one text); Revert is a default (outlined) button, as
+  0.27.1's secondary — libewe's `secondary_action` is ghost, so it is the dialog's `action`.
+- A window rule's class field commits on Enter or when the focus leaves it (a press elsewhere or
+  Tab, then `is_focused`) — the browser's `change` event; Esc does nothing (as in the page).
+- A rule's two lists are the page's own trigger + `menu_at` (a check on the chosen item, the menu
+  `4 × control-md + 2 × space-s` wide) rather than `parts::select_row` (iced's pick_list draws no
+  check and cannot be opened by a scene); the other Desktop selects are `select_row`.
+
 ## Gotchas
 
 (as found.)
@@ -589,6 +608,18 @@ Phase 0:
 - Shot scripting: bits-ui Select and dropdown Menu triggers open on `pointerdown` (a `click` after
   it shuts a Menu again); Select items pick on `pointerup`; Sheets and Dialogs open on `click`.
   Wallpaper thumbnails are `loading="lazy"`: off-screen ones never load in a shot.
+
+Desktop slice (phase 2):
+- The demo's base answers (`demo.rs`) come before a page's `demo()`: `read_config` (any file but
+  wallpapers.conf → ""), `hyprctl_query` (the two displays) and `addons_state` never reach
+  `pages::<page>::demo`. So Window rules, Startup apps, Keyboard shortcuts (SHORTCUTS.md) and the
+  Displays scenes with other displays set the page's state in `scene()` as the page would have read
+  it; the tests answer through `Tap::answer`. dev-mock.html's SHORTCUTS.md answer is not in the
+  demo, so the plain demo opens Keyboard shortcuts on its empty state.
+- A Svelte page's handlers that did not catch (setTiling, setPrefs, setLayoutMode, a commit that
+  failed) only reached the console: those land in `eprintln!`, not the banner — keep it that way.
+- `String(new Error(…))` is "Error: …": Komble missing shows "Error: Komble isn't installed, …" in
+  the banner, exactly as 0.27.1 did.
 
 ## Status
 

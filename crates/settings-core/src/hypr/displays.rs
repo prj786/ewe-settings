@@ -59,7 +59,9 @@ pub fn spec_from_monitor(m: &Val) -> Val {
         or(g("height"), Val::Num(0.0)).to_js_string(),
         js::to_fixed(or(g("refreshRate"), Val::Num(60.0)).to_number(), 2)
     );
-    if !(js::number_of(g("width")) > 0.0) || !(js::number_of(g("height")) > 0.0) {
+    // `!(m.width > 0)`: NaN (no width) counts as not positive
+    let positive = |v: f64| v > 0.0;
+    if !positive(js::number_of(g("width"))) || !positive(js::number_of(g("height"))) {
         mode = match or(g("availableModes"), Val::Arr(Vec::new())) {
             Val::Arr(a) if !a.is_empty() => strip_hz(&a[0].to_js_string()),
             Val::Str(s) if !s.is_empty() => strip_hz(&String::from_utf16_lossy(
@@ -462,7 +464,8 @@ pub fn mode_map_for(m: Option<&Val>, spec: Option<&Val>) -> ModeMap {
 /// size it leaves is whole in both directions (exact, as the compositor
 /// compares).
 pub fn scale_valid(w: f64, h: f64, scale: f64) -> bool {
-    if !(scale > 0.0) || !(w > 0.0) || !(h > 0.0) {
+    let positive = |v: f64| v > 0.0;
+    if !positive(scale) || !positive(w) || !positive(h) {
         return false;
     }
     let (lw, lh) = (w / scale, h / scale);

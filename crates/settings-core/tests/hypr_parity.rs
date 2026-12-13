@@ -472,7 +472,7 @@ fn cases_desktop() -> Vec<Value> {
     };
     let edp = mon("eDP-1", 2880, 1800, 0, 2.0, "BOE NE160QDM");
     let dp = mon("DP-1", 2560, 1440, 1440, 1.0, "Dell U2724D");
-    let odd = vec![
+    let odd = [
         json!({ "name": "DP-2", "description": "LG 27GL850", "width": 0, "height": 0, "refreshRate": 0, "disabled": true,
             "availableModes": ["2560x1440@143.97Hz", "2560x1440@59.95Hz"], "mirrorOf": "none" }),
         json!({ "name": "HDMI-A-1", "width": 0, "height": 1080, "disabled": true }),

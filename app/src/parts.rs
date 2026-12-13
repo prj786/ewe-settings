@@ -728,7 +728,7 @@ pub fn seg<'a, V: Clone + PartialEq + 'a>(
 // ---------------------------------------------------------------------------
 
 /// Alert.svelte (the Inline alert card): the tone's glyph, an optional title
-/// in the tone, the description in `text-secondary`, actions under them.
+/// in the tone, the description in `text-primary` (components.css overrides itself), actions under them.
 pub struct Alert<'a> {
     tone: Tone,
     title: Option<String>,
@@ -795,15 +795,17 @@ impl<'a> From<Alert<'a>> for Element<'a, Message> {
             );
         }
         if let Some(d) = a.desc {
+            // `.ewe-alert .ewe-alert__desc { color: var(--text-primary) }`
+            // (components.css overrides its own text-secondary)
             let d: Element<'a, Message> = if a.banner {
                 ewe::widget::ellipsis(d)
                     .style(Type::Body)
-                    .class(TextClass::Secondary)
+                    .class(TextClass::Primary)
                     .width(Length::Fill)
                     .into()
             } else {
                 styled(Type::Body, d)
-                    .class(TextClass::Secondary)
+                    .class(TextClass::Primary)
                     .width(Length::Fill)
                     .into()
             };
@@ -846,11 +848,21 @@ impl<'a> From<Alert<'a>> for Element<'a, Message> {
                 }),
             );
         }
-        let side = s.space_s + s.space_xs;
+        // padding inside the 1px border (box-sizing: border-box; transparent
+        // in a tone); a banner has only its bottom edge
+        let b = t.shape.border_1;
+        let (edge, foot) = if a.banner { (0.0, b) } else { (b, b) };
+        let side = s.space_s + s.space_xs + edge;
+        // the dismiss button's `margin: -2px -4px 0 0` takes 2px off the
+        // banner's line, which centres it: a pixel off each side here
+        let trim = if a.banner && dismissible {
+            s.space_xxs / 2.0
+        } else {
+            0.0
+        };
         let pad = Padding {
-            top: s.space_s,
-            // a banner keeps its 1px bottom edge's room (transparent in a tone)
-            bottom: s.space_s + if a.banner { t.shape.border_1 } else { 0.0 },
+            top: s.space_s + edge - trim,
+            bottom: s.space_s + foot - trim,
             right: if a.banner || dismissible {
                 side - s.space_xs
             } else {

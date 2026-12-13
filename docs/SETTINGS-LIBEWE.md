@@ -668,7 +668,7 @@ Phase 0:
 
 Built app-side for now; each would let a page drop its own copy:
 1. A public **dashed border** box (CSS `border-style: dashed`): `style::dashed` draws one on a canvas.
-2. **inline_alert** with a description in text-secondary, a title at weight 500, Settings' glyphs
+2. **inline_alert** as Settings draws it (padding inside a 1px border, the title in the tone, the description in text-primary), Settings' glyphs
    (check-circle-2 / alert-triangle / alert-circle / info) and no title at all (`parts::Alert`).
 3. **accent_picker** without its "+" swatch but showing a custom colour's swatch, and an
    `on_custom` that is not the GTK chooser (`appearance::accent_row`).

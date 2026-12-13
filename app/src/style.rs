@@ -47,7 +47,11 @@ pub fn banner(tone: Tone) -> Container<'static> {
         let tk = t.tokens();
         let c = &tk.color;
         container::Style {
-            background: Some(bg(if tone == Tone::Neutral { c.surface_raised } else { tone.subtle(c) })),
+            background: Some(bg(if tone == Tone::Neutral {
+                c.surface_raised
+            } else {
+                tone.subtle(c)
+            })),
             text_color: Some(color(c.text_primary)),
             ..Default::default()
         }
@@ -87,7 +91,11 @@ pub fn scheme_card(selected: bool) -> Button<'static> {
             background: Some(bg(fill)),
             text_color: color(c.text_primary),
             border: Border {
-                color: color(if selected { c.accent } else { Rgba::TRANSPARENT }),
+                color: color(if selected {
+                    c.accent
+                } else {
+                    Rgba::TRANSPARENT
+                }),
                 width: tk.shape.border_2,
                 radius: tk.shape.rounded.into(),
             },
@@ -143,7 +151,11 @@ pub fn wall_ring() -> Container<'static> {
     Container::custom(|t: &Theme| {
         let tk = t.tokens();
         container::Style {
-            border: outline(tk.color.surface_base, tk.shape.border_2, (tk.shape.primary - tk.shape.border_2).max(0.0)),
+            border: outline(
+                tk.color.surface_base,
+                tk.shape.border_2,
+                (tk.shape.primary - tk.shape.border_2).max(0.0),
+            ),
             ..Default::default()
         }
     })
@@ -191,7 +203,10 @@ pub fn file_row() -> Container<'static> {
 /// A dashed edge of `border-strong`, 1px, `rounded` corners, drawn over its
 /// box (`.scheme-add`, `.ewe-drop`): iced's borders are solid only.
 pub fn dashed<'a, Message: 'a>() -> ewe::Element<'a, Message> {
-    canvas::Canvas::new(Dashed).width(ewe::iced::Length::Fill).height(ewe::iced::Length::Fill).into()
+    canvas::Canvas::new(Dashed)
+        .width(ewe::iced::Length::Fill)
+        .height(ewe::iced::Length::Fill)
+        .into()
 }
 
 struct Dashed;
@@ -199,7 +214,14 @@ struct Dashed;
 impl<Message> canvas::Program<Message, Theme> for Dashed {
     type State = ();
 
-    fn draw(&self, _: &(), renderer: &Renderer, theme: &Theme, bounds: Rectangle, _: mouse::Cursor) -> Vec<Geometry> {
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<Geometry> {
         let tk = theme.tokens();
         let w = tk.shape.border_1;
         let mut frame = Frame::new(renderer, bounds.size());
@@ -212,8 +234,13 @@ impl<Message> canvas::Program<Message, Theme> for Dashed {
         // the CSS dash of a 1px border: 3px on, 3px off
         let dash = 3.0 * w;
         let stroke = Stroke {
-            line_dash: canvas::LineDash { segments: &[dash, dash], offset: 0 },
-            ..Stroke::default().with_color(color(tk.color.border_strong)).with_width(w)
+            line_dash: canvas::LineDash {
+                segments: &[dash, dash],
+                offset: 0,
+            },
+            ..Stroke::default()
+                .with_color(color(tk.color.border_strong))
+                .with_width(w)
         };
         frame.stroke(&rect, stroke);
         vec![frame.into_geometry()]
@@ -237,7 +264,15 @@ pub fn choice_card(selected: bool) -> Button<'static> {
         button::Style {
             background: Some(bg(fill)),
             text_color: color(c.text_primary),
-            border: outline(if selected { c.accent_text } else { c.border_subtle }, tk.shape.border_1, tk.shape.rounded),
+            border: outline(
+                if selected {
+                    c.accent_text
+                } else {
+                    c.border_subtle
+                },
+                tk.shape.border_1,
+                tk.shape.rounded,
+            ),
             shadow: Shadow::default(),
             snap: true,
         }

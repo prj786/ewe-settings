@@ -28,6 +28,16 @@ const LIST_DARK: &str = include_str!("../demo/list-ewe-dark.json");
 const LIST_LIGHT: &str = include_str!("../demo/list-ewe-light.json");
 const SHOW_DARK: &str = include_str!("../demo/show-ewe-dark.json");
 const SHOW_LIGHT: &str = include_str!("../demo/show-ewe-light.json");
+/// The scenes' own data (mock-shots.sh's `userscheme`, `usershow`, the custom
+/// accent) and dev-mock.html's prefs.
+const SCENES: &str = include_str!("../demo/scenes.json");
+
+fn scenes(key: &str) -> Value {
+    serde_json::from_str::<Value>(SCENES)
+        .ok()
+        .and_then(|v| v.get(key).cloned())
+        .unwrap_or_default()
+}
 
 /// The shipped wallpapers, where a packaged ewe has them.
 pub const WALLS: [&str; 6] = [
@@ -62,6 +72,9 @@ pub struct Demo {
     pub import_fails: bool,
     /// user-theme.json (write_prefs merges into it).
     prefs: Mutex<Value>,
+    /// What a page's scene set for its own answers (`pages::<page>::demo_scene`
+    /// writes, `pages::<page>::demo` reads): free-form, by the page's keys.
+    pub extra: std::collections::BTreeMap<String, Value>,
 }
 
 impl Demo {
@@ -78,7 +91,8 @@ impl Demo {
             wall_conf: String::new(),
             hang_anim: false,
             import_fails: false,
-            prefs: Mutex::new(json!({ "accent": "#eeb407", "tintBorders": true, "eventSounds": true })),
+            prefs: Mutex::new(scenes("prefs")),
+            extra: Default::default(),
         }
     }
 
@@ -92,8 +106,12 @@ impl Demo {
             "appearance-glass" => d.glass = Some(85.0),
             "appearance-glass-low" => d.glass = Some(50.0),
             "appearance-solid" | "accessibility-on" => d.a11y = true,
-            "appearance-user-scheme" | "appearance-scheme-menu" | "appearance-remove" => d.user_scheme = true,
-            "appearance-custom-accent" => d.accent = Some("#3a86ff".into()),
+            "appearance-user-scheme" | "appearance-scheme-menu" | "appearance-remove" => {
+                d.user_scheme = true
+            }
+            "appearance-custom-accent" => {
+                d.accent = scenes("custom_accent").as_str().map(String::from)
+            }
             "appearance-import-error" => d.import_fails = true,
             "wallpaper" => {
                 d.walls = walls();
@@ -107,6 +125,7 @@ impl Demo {
             "animations-loading" => d.hang_anim = true,
             _ => {}
         }
+        crate::pages::demo_scene(&mut d, base(scene));
         d
     }
 
@@ -131,15 +150,15 @@ impl Demo {
         let verb = args.first().map(String::as_str).unwrap_or("");
         match verb {
             "list" => {
-                let mut l: Value = serde_json::from_str(if self.dark { LIST_DARK } else { LIST_LIGHT }).unwrap_or_default();
+                let mut l: Value =
+                    serde_json::from_str(if self.dark { LIST_DARK } else { LIST_LIGHT })
+                        .unwrap_or_default();
                 if self.user_scheme {
                     if let Some(a) = l["schemes"].as_array_mut() {
                         for s in a.iter_mut() {
                             s["current"] = json!(false);
                         }
-                        a.push(json!({ "slug": "gruvbox-dark", "name": "Gruvbox Dark", "variant": "dark", "builtin": false,
-                            "semantic": false, "accent": "#d79921", "current": true, "source": "base16", "overrides": [],
-                            "swatch": ["#282828", "#3c3836", "#ebdbb2", "#d79921", "#fb4934"] }));
+                        a.push(scenes("gruvbox"));
                     }
                     l["current"] = json!("gruvbox-dark");
                 }
@@ -148,16 +167,12 @@ impl Demo {
             "show" => match args.get(1).map(String::as_str) {
                 Some("ewe-dark") => Ok(serde_json::from_str(SHOW_DARK).unwrap_or_default()),
                 Some("ewe-light") => Ok(serde_json::from_str(SHOW_LIGHT).unwrap_or_default()),
-                Some("gruvbox-dark") => Ok(json!({ "ok": true, "slug": "gruvbox-dark",
-                    "roles": { "surface-base": "#282828", "surface-raised": "#32302f", "surface-overlay": "#3c3836",
-                        "border-subtle": "#504945", "text-primary": "#ebdbb2", "text-disabled": "#7c6f64", "accent": "#d79921" },
-                    "adjusted": [{ "role": "accent-text", "from": "#d79921", "to": "#e0a92f", "why": "contrast" },
-                        { "role": "focus-ring", "from": "#d79921", "to": "#e0a92f", "why": "contrast" }] })),
+                Some("gruvbox-dark") => Ok(scenes("gruvbox_show")),
                 _ => Err("no such scheme".into()),
             },
-            "import" if self.import_fails => {
-                Err("ewe-theme: could not read https://example.org/nope.yaml (404 Not Found)".into())
-            }
+            "import" if self.import_fails => Err(
+                "ewe-theme: could not read https://example.org/nope.yaml (404 Not Found)".into(),
+            ),
             "export" => Ok(json!({ "ok": true, "yaml": "scheme: Ewe Dark\n" })),
             _ => Ok(json!({ "ok": true })),
         }
@@ -169,7 +184,10 @@ impl Demo {
                 "scale": scale, "transform": 0, "vrr": false, "currentFormat": "XRGB8888", "disabled": false,
                 "mirrorOf": "none", "availableModes": [format!("{w}x{h}@120.00Hz"), format!("{w}x{h}@60.00Hz"), "1920x1080@60.00Hz"] })
         };
-        json!([mon("eDP-1", 2880, 1800, 0, 2.0, "BOE NE160QDM"), mon("DP-1", 2560, 1440, 1440, 1.0, "Dell U2724D")])
+        json!([
+            mon("eDP-1", 2880, 1800, 0, 2.0, "BOE NE160QDM"),
+            mon("DP-1", 2560, 1440, 1440, 1.0, "Dell U2724D")
+        ])
     }
 
     fn addons() -> Value {
@@ -188,7 +206,8 @@ impl Fake for Demo {
         let str_arg = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         Ok(match cmd {
             "hyprctl_query" => {
-                let args: Vec<String> = serde_json::from_value(a["args"].clone()).unwrap_or_default();
+                let args: Vec<String> =
+                    serde_json::from_value(a["args"].clone()).unwrap_or_default();
                 match args.first().map(String::as_str) {
                     Some("devices") => json!(json!({ "mice": [{ "name": "logitech-mx-master-3" }, { "name": "elan-touchpad" }] }).to_string()),
                     Some("--batch") => json!(""),
@@ -214,7 +233,8 @@ impl Fake for Demo {
             "qs_ipc" if self.shell_down => return Err("the shell did not answer".into()),
             "theme_tokens" => self.theme(),
             "theme_scheme" => {
-                let args: Vec<String> = serde_json::from_value(a["args"].clone()).unwrap_or_default();
+                let args: Vec<String> =
+                    serde_json::from_value(a["args"].clone()).unwrap_or_default();
                 self.scheme(&args)?
             }
             "blur_available" => json!(true),
@@ -225,9 +245,15 @@ impl Fake for Demo {
             "list_wallpapers" => json!(self.walls),
             "wallpaper_backend" => json!("img=awww video=mpvpaper"),
             "wallpaper_reapply" => json!(""),
-            "run_evals" | "poke_shell" | "write_config" | "apply_colorscheme" | "hyprctl_reload" => Value::Null,
+            "run_evals" | "poke_shell" | "write_config" | "apply_colorscheme"
+            | "hyprctl_reload" => Value::Null,
             "restart_shell" => Value::Null,
-            _ => json!(""),
+            // the commands of the other pages: their own modules answer
+            _ => match crate::pages::demo(self, cmd, a) {
+                Some(r) => r?,
+                // dev-mock.html's default
+                None => json!(""),
+            },
         })
     }
 
@@ -260,16 +286,18 @@ pub fn page_of(scene: &str) -> PageId {
 pub fn scene_start(app: &mut Settings, scene: &str) -> Task<Message> {
     let page = page_of(scene);
     let shown = app.show(page);
-    let later = Task::perform(tokio::time::sleep(Duration::from_millis(600)), |_| Message::Shot); // ewe-lint: allow — the harness' pause
+    let later = crate::app::after(Duration::from_millis(600), Message::Shot); // ewe-lint: allow — the harness' pause
     Task::batch([shown, later])
 }
 
 /// The rest of the scene: what the old harness typed, clicked or set.
 pub fn scene(app: &mut Settings) -> Task<Message> {
-    let Some(scene) = app.launch.shot.clone() else { return Task::none() };
+    let Some(scene) = app.launch.shot.clone() else {
+        return Task::none();
+    };
     let b = base(&scene);
     match b {
-        "find-results" => app.update_find(FindMsg::Query("dark".into())),
+        "find-results" => app.update_find(FindMsg::Query("bar".into())),
         "find-empty" => app.update_find(FindMsg::Query("zzqx".into())),
         "find-reveal" => {
             app.hold_marks = true;
@@ -281,11 +309,17 @@ pub fn scene(app: &mut Settings) -> Task<Message> {
             Task::none()
         }
         "toast-action" => {
-            app.cx.say_with("Duplicated as **Ewe Dark copy**", Said::Success, "Apply", Message::Nothing);
+            app.cx.say_with(
+                "Duplicated as **Ewe Dark copy**",
+                Said::Success,
+                "Apply",
+                Message::Nothing,
+            );
             Task::none()
         }
         "error-banner" => {
-            app.cx.fail("ewe-conf set desktop.theme.corner failed: ewe.conf is not writable");
+            app.cx
+                .fail("ewe-conf set desktop.theme.corner failed: ewe.conf is not writable");
             Task::none()
         }
         _ => {
@@ -308,8 +342,11 @@ pub fn scroll_end() -> Task<Message> {
 
 /// A scene's "that group at the top" (`$(at <group>)`).
 pub fn scroll_to_group(title: &str) -> Task<Message> {
-    crate::reveal::to_top(crate::parts::group_id(title), crate::parts::page_scroll_id())
-        .map(|_| Message::Nothing)
+    crate::reveal::to_top(
+        crate::parts::group_id(title),
+        crate::parts::page_scroll_id(),
+    )
+    .map(|_| Message::Nothing)
 }
 
 #[cfg(test)]

@@ -14,7 +14,9 @@ use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
 use ewe::widget::image::{Corner, Fit, ImageLoaded, ImageSource, Images, ThumbSize};
 use ewe::widget::{badge, empty_state, image};
-use settings_core::hypr::wallpapers::{WallpapersConf, is_gif, is_video, parse_wallpapers_conf, wallpapers_conf_text};
+use settings_core::hypr::wallpapers::{
+    WallpapersConf, is_gif, is_video, parse_wallpapers_conf, wallpapers_conf_text,
+};
 use settings_core::look::{fit_hint, folder_name, reapply_outcome, wallpaper_backends};
 
 use super::{Layers, PageMsg};
@@ -159,7 +161,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::Fit(mode) => {
             st.conf.mode = mode;
-            if st.conf.map.is_empty() { Task::none() } else { write(st, cx) }
+            if st.conf.map.is_empty() {
+                Task::none()
+            } else {
+                write(st, cx)
+            }
         }
         Msg::Mute => {
             st.conf.mute = !st.conf.mute;
@@ -184,23 +190,34 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::Browse => {
             let filter = FileFilter::new("Wallpapers");
-            let filter = ["jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv", "mov", "m4v"]
-                .iter()
-                .fold(filter, |f, e| f.glob(format!("*.{e}")));
-            ewe::dialog::open_file(OpenRequest::new("Choose a wallpaper").filter(filter)).map(|p| m(Msg::Picked(p)))
+            let filter = [
+                "jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv", "mov", "m4v",
+            ]
+            .iter()
+            .fold(filter, |f, e| f.glob(format!("*.{e}")));
+            ewe::dialog::open_file(OpenRequest::new("Choose a wallpaper").filter(filter))
+                .map(|p| m(Msg::Picked(p)))
         }
         Msg::Picked(Some(paths)) => {
-            let Some(p) = paths.first() else { return Task::none() };
+            let Some(p) = paths.first() else {
+                return Task::none();
+            };
             let path = p.to_string_lossy().to_string();
             let assign = update(st, cx, Msg::Assign(path.clone()));
-            let parent = p.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+            let parent = p
+                .parent()
+                .map(|d| d.to_string_lossy().to_string())
+                .unwrap_or_default();
             if parent.is_empty() || parent == st.dir {
                 return assign;
             }
             let api = cx.api.clone();
             let list = Task::perform(
                 async move {
-                    let files = api.list_wallpapers(parent.clone()).await.unwrap_or_default();
+                    let files = api
+                        .list_wallpapers(parent.clone())
+                        .await
+                        .unwrap_or_default();
                     (parent, files)
                 },
                 |(d, f)| m(Msg::Listed(d, f)),
@@ -226,7 +243,8 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::Thumb(l) => {
             if let Err(e) = &l.result {
                 eprintln!("ewe-settings: wallpaper preview: {e}");
-                st.broken.insert(l.source.path().to_string_lossy().to_string());
+                st.broken
+                    .insert(l.source.path().to_string_lossy().to_string());
             }
             st.images.update(l);
             Task::none()
@@ -243,20 +261,37 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let any_video = st.conf.map.iter().any(|(_, v)| is_video(v));
     let any_animated = st.conf.map.iter().any(|(_, v)| is_video(v) || is_gif(v));
-    let folder = if st.dir.is_empty() { String::new() } else { folder_name(&st.dir) };
+    let folder = if st.dir.is_empty() {
+        String::new()
+    } else {
+        folder_name(&st.dir)
+    };
 
     let mut options = group("Options")
         .first(true)
         .desc("Applied now and every time you sign in. A display you plug in gets its wallpaper by itself.");
     if st.outputs.len() > 1 {
-        let mut opts = vec![Choice { value: "*".into(), label: "All displays".into() }];
-        opts.extend(st.outputs.iter().map(|o| Choice { value: o.clone(), label: o.clone() }));
-        options = options.row(select_row("Set for", opts, &st.target, false, |v| m(Msg::Target(v))));
+        let mut opts = vec![Choice {
+            value: "*".into(),
+            label: "All displays".into(),
+        }];
+        opts.extend(st.outputs.iter().map(|o| Choice {
+            value: o.clone(),
+            label: o.clone(),
+        }));
+        options = options.row(select_row("Set for", opts, &st.target, false, |v| {
+            m(Msg::Target(v))
+        }));
     }
     options = options.row(
         select_row(
             "Fit",
-            parts::choices(&[("fill", "Fill"), ("fit", "Fit"), ("center", "Center"), ("tile", "Tile")]),
+            parts::choices(&[
+                ("fill", "Fill"),
+                ("fit", "Fit"),
+                ("center", "Center"),
+                ("tile", "Tile"),
+            ]),
             &st.conf.mode,
             false,
             |v| m(Msg::Fit(v)),
@@ -265,7 +300,11 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     );
     options = options.row(toggle_row(
         "Mute video wallpapers",
-        if any_video { "" } else { "For when a video is the wallpaper" },
+        if any_video {
+            ""
+        } else {
+            "For when a video is the wallpaper"
+        },
         st.conf.mute,
         !any_video,
         |_| m(Msg::Mute),
@@ -284,7 +323,8 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     }
     if !st.files.is_empty() {
         let cur = current_for(st, &st.target);
-        let tiles: Vec<Element<'a, Message>> = st.files.iter().map(|f| tile(st, f, cur == f)).collect();
+        let tiles: Vec<Element<'a, Message>> =
+            st.files.iter().map(|f| tile(st, f, cur == f)).collect();
         let desc = if folder.is_empty() {
             String::new()
         } else {
@@ -293,14 +333,30 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         let grid = fill_grid(tiles, 5.0 * s.control_md, s.space_s + s.space_xs).aspect(10.0 / 16.0);
         blocks.push(group("Pictures").desc(desc).bare().block(grid).view(cx));
     } else if !st.dir.is_empty() {
-        let what = if folder.is_empty() { "wallpaper folder".to_string() } else { format!("“{folder}” folder") };
+        let what = if folder.is_empty() {
+            "wallpaper folder".to_string()
+        } else {
+            format!("“{folder}” folder")
+        };
         let empty = empty_state("image", "No pictures or videos here")
-            .description(format!("The {what} is empty. Choose a file to use one from anywhere."))
+            .description(format!(
+                "The {what} is empty. Choose a file to use one from anywhere."
+            ))
             .action(ewe::widget::button("Choose file…").on_press(m(Msg::Browse)));
         blocks.push(group("Pictures").block(empty).view(cx));
     }
-    let action = parts::page_action(cx, "Choose file", ewe::widget::button("Choose file…").on_press(m(Msg::Browse)));
-    page(cx, "Wallpaper", "The picture or video behind your windows, for every display or one at a time.", Some(action), blocks)
+    let action = parts::page_action(
+        cx,
+        "Choose file",
+        ewe::widget::button("Choose file…").on_press(m(Msg::Browse)),
+    );
+    page(
+        cx,
+        "Wallpaper",
+        "The picture or video behind your windows, for every display or one at a time.",
+        Some(action),
+        blocks,
+    )
 }
 
 /// One picture of the grid (`.ewe-wallitem`): the picture (a film glyph for
@@ -311,7 +367,10 @@ fn tile<'a>(st: &'a State, f: &'a str, cur: bool) -> Element<'a, Message> {
     let s = &t.size;
     let name = f.rsplit('/').next().unwrap_or(f);
     let picture: Element<'a, Message> = if is_video(f) {
-        container(icon("film").size(IconSize::Xl)).center(Length::Fill).class(style::wall_fallback()).into()
+        container(icon("film").size(IconSize::Xl))
+            .center(Length::Fill)
+            .class(style::wall_fallback())
+            .into()
     } else if st.broken.contains(f) {
         container(
             ewe::iced::widget::column![
@@ -327,21 +386,56 @@ fn tile<'a>(st: &'a State, f: &'a str, cur: bool) -> Element<'a, Message> {
         .into()
     } else {
         let src = ImageSource::thumbnail(f.to_string(), ThumbSize::Large);
-        image(st.images.get(&src)).width(Length::Fill).height(Length::Fill).fit(Fit::Cover).corner(Corner::Primary).into()
+        image(st.images.get(&src))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .fit(Fit::Cover)
+            .corner(Corner::Primary)
+            .into()
     };
-    let mut layers = Stack::new().width(Length::Fill).height(Length::Fill).push(picture);
+    let mut layers = Stack::new()
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .push(picture);
     if is_video(f) || is_gif(f) {
-        let b = badge(if is_video(f) { "Video" } else { "GIF" }).tone(Tone::Accent).solid();
-        layers = layers.push(container(b).align_bottom(Length::Fill).align_left(Length::Fill).padding(s.space_xs));
+        let b = badge(if is_video(f) { "Video" } else { "GIF" })
+            .tone(Tone::Accent)
+            .solid();
+        layers = layers.push(
+            container(b)
+                .align_bottom(Length::Fill)
+                .align_left(Length::Fill)
+                .padding(s.space_xs),
+        );
     }
     if cur {
         // the 2px `surface-base` ring inside the accent edge, then the check
-        layers = layers.push(container(ewe::iced::widget::space()).width(Length::Fill).height(Length::Fill).class(style::wall_ring()));
-        let check = container(icon("check").size(IconSize::Xs)).center(s.line_md).class(style::check_disc());
-        layers = layers.push(container(check).align_top(Length::Fill).align_right(Length::Fill).padding(s.space_xs));
+        layers = layers.push(
+            container(ewe::iced::widget::space())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .class(style::wall_ring()),
+        );
+        let check = container(icon("check").size(IconSize::Xs))
+            .center(s.line_md)
+            .class(style::check_disc());
+        layers = layers.push(
+            container(check)
+                .align_top(Length::Fill)
+                .align_right(Length::Fill)
+                .padding(s.space_xs),
+        );
     }
-    let edge = if cur { t.shape.border_2 } else { t.shape.border_1 };
-    let frame = container(layers).padding(edge).width(Length::Fill).height(Length::Fill).class(style::wall_frame(cur));
+    let edge = if cur {
+        t.shape.border_2
+    } else {
+        t.shape.border_1
+    };
+    let frame = container(layers)
+        .padding(edge)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .class(style::wall_frame(cur));
     let b = iced_button(frame)
         .padding(0)
         .width(Length::Fill)
@@ -366,3 +460,15 @@ pub fn scene(_st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
         _ => Task::none(),
     }
 }
+
+/// dev-mock.html's answers this page owns (None: not this page's command).
+pub fn demo(
+    _d: &crate::demo::Demo,
+    _cmd: &str,
+    _args: &serde_json::Value,
+) -> Option<Result<serde_json::Value, String>> {
+    None
+}
+
+/// What a `--shot` scene changes in the demo's answers for this page.
+pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}

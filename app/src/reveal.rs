@@ -17,13 +17,31 @@ use ewe::iced::{Rectangle, Task, Vector};
 /// middle of it, and focus the target's first control. `true` when `target`
 /// was on screen to reveal.
 pub fn reveal(target: Id, scroll: Id) -> Task<bool> {
-    operate(Locate { target, scroll, top: false, focus: true, view: None, found: None, focusables: 0, control: None })
+    operate(Locate {
+        target,
+        scroll,
+        top: false,
+        focus: true,
+        view: None,
+        found: None,
+        focusables: 0,
+        control: None,
+    })
 }
 
 /// Scroll `scroll` so the container `target` is at its top (a scene's
 /// "that group at the top"); focus stays where it is.
 pub fn to_top(target: Id, scroll: Id) -> Task<bool> {
-    operate(Locate { target, scroll, top: true, focus: false, view: None, found: None, focusables: 0, control: None })
+    operate(Locate {
+        target,
+        scroll,
+        top: true,
+        focus: false,
+        view: None,
+        found: None,
+        focusables: 0,
+        control: None,
+    })
 }
 
 struct Locate {
@@ -82,9 +100,19 @@ impl Operation<bool> for Locate {
         // the page can scroll
         let rel = target.y - content.y;
         let max = (content.height - bounds.height).max(0.0);
-        let y = if self.top { rel } else { rel - (bounds.height - target.height) / 2.0 }.clamp(0.0, max);
+        let y = if self.top {
+            rel
+        } else {
+            rel - (bounds.height - target.height) / 2.0
+        }
+        .clamp(0.0, max);
         let control = self.control.filter(|_| self.focus);
-        Outcome::Chain(Box::new(Apply { scroll: self.scroll.clone(), y, control, seen: 0 }))
+        Outcome::Chain(Box::new(Apply {
+            scroll: self.scroll.clone(),
+            y,
+            control,
+            seen: 0,
+        }))
     }
 }
 
@@ -109,7 +137,10 @@ impl Operation<bool> for Apply {
         state: &mut dyn Scrollable,
     ) {
         if id == Some(&self.scroll) {
-            state.scroll_to(AbsoluteOffset { x: None, y: Some(self.y) });
+            state.scroll_to(AbsoluteOffset {
+                x: None,
+                y: Some(self.y),
+            });
         }
     }
 

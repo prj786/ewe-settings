@@ -37,3 +37,15 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
 pub fn scene(_st: &mut State, _cx: &mut Cx, _scene: &str) -> Task<Message> {
     Task::none()
 }
+
+/// dev-mock.html's answers this page owns (None: not this page's command).
+pub fn demo(
+    _d: &crate::demo::Demo,
+    _cmd: &str,
+    _args: &serde_json::Value,
+) -> Option<Result<serde_json::Value, String>> {
+    None
+}
+
+/// What a `--shot` scene changes in the demo's answers for this page.
+pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}

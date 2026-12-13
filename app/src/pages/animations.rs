@@ -21,7 +21,9 @@ use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
 use crate::grid::fill_grid;
-use crate::parts::{SliderHold, choices, group, page, row_of, seg, select_row, slider_row, toggle_row};
+use crate::parts::{
+    SliderHold, choices, group, page, row_of, seg, select_row, slider_row, toggle_row,
+};
 use crate::style;
 
 #[derive(Default)]
@@ -106,7 +108,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::DurReleased(leaf) => match st.dur.entry(leaf).or_default().released() {
-            Some(v) => run(st, cx, Msg::Leaf(leaf, Val::from_pairs([("ms", Val::Num(f64::from(v)))]))),
+            Some(v) => run(
+                st,
+                cx,
+                Msg::Leaf(leaf, Val::from_pairs([("ms", Val::Num(f64::from(v)))])),
+            ),
             None => Task::none(),
         },
         Msg::PctMoved(leaf, v) => {
@@ -114,7 +120,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::PctReleased(leaf) => match st.pct.entry(leaf).or_default().released() {
-            Some(v) => run(st, cx, Msg::Leaf(leaf, Val::from_pairs([("pct", Val::Num(f64::from(v)))]))),
+            Some(v) => run(
+                st,
+                cx,
+                Msg::Leaf(leaf, Val::from_pairs([("pct", Val::Num(f64::from(v)))])),
+            ),
             None => Task::none(),
         },
         Msg::Ran(mut r) => {
@@ -127,7 +137,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             if let Some(anim) = &cx.stores.anim {
                 for l in &ANIM_LEAVES {
                     let a = anim.get("anims").and_then(|x| x.get(l.leaf));
-                    let num = |k: &str| a.and_then(|a| a.get(k)).map(Val::to_number).unwrap_or(f64::NAN) as f32;
+                    let num = |k: &str| {
+                        a.and_then(|a| a.get(k))
+                            .map(Val::to_number)
+                            .unwrap_or(f64::NAN) as f32
+                    };
                     if let Some(h) = st.dur.get_mut(l.leaf) {
                         h.settle(num("ms"));
                     }
@@ -143,26 +157,38 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
 
 /// The row's summary while folded: "280 ms · Snap · Pop in", or "Off".
 fn summary(d: &Leaf, a: Option<&Val>) -> String {
-    let Some(a) = a.filter(|a| a.truthy() && js::truthy_of(a.get("on"))) else { return "Off".into() };
+    let Some(a) = a.filter(|a| a.truthy() && js::truthy_of(a.get("on"))) else {
+        return "Off".into();
+    };
     let ms = format!("{} ms", js::string_of(a.get("ms")));
     let curve = match a.get("curve") {
         Some(c) if c.truthy() => curve_label(&c.to_js_string()).to_string(),
         _ => String::new(),
     };
     let style = if d.styles.is_some() {
-        let s = a.get("style").filter(|v| v.truthy()).map(Val::to_js_string).unwrap_or_default();
+        let s = a
+            .get("style")
+            .filter(|v| v.truthy())
+            .map(Val::to_js_string)
+            .unwrap_or_default();
         style_label(&s).unwrap_or_default().to_string()
     } else {
         String::new()
     };
-    [ms, curve, style].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
+    [ms, curve, style]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let title = "Animations";
     let desc = "How windows, workspaces and panels move.";
     let Some(anim) = cx.stores.anim.as_ref().filter(|_| st.asked) else {
-        let g = group("Overall").first(true).row(row_of("").sub("Reading the animations…"));
+        let g = group("Overall")
+            .first(true)
+            .row(row_of("").sub("Reading the animations…"));
         return page(cx, title, desc, None, vec![g.view(cx)]);
     };
     let s = ewe::theme::tokens().size;
@@ -171,15 +197,26 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let active = if all_on { anim_preset_match(anim) } else { "" };
     let busy = st.busy;
 
-    let speed = SPEEDS.iter().find(|(v, _)| (mult - v).abs() < 0.01).map_or(f64::NAN, |(v, _)| *v);
+    let speed = SPEEDS
+        .iter()
+        .find(|(v, _)| (mult - v).abs() < 0.01)
+        .map_or(f64::NAN, |(v, _)| *v);
     let overall = group("Overall")
         .first(true)
-        .row(toggle_row("Animations", "Windows, workspaces, fades and panels", all_on, busy, |v| m(Msg::Enabled(v))))
+        .row(toggle_row(
+            "Animations",
+            "Windows, workspaces, fades and panels",
+            all_on,
+            busy,
+            |v| m(Msg::Enabled(v)),
+        ))
         .row(
             row_of("Speed")
                 .sub("Paces the whole desktop, and every duration below")
                 .dim(!all_on)
-                .trail(seg(SPEEDS.to_vec(), speed, busy || !all_on, |v| m(Msg::Speed(v)))),
+                .trail(seg(SPEEDS.to_vec(), speed, busy || !all_on, |v| {
+                    m(Msg::Speed(v))
+                })),
         );
 
     // the Character cards, three across at full width
@@ -193,7 +230,11 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 .size(t.size.font_lg)
                 .line_height(ewe::iced::Pixels(t.size.line_lg))
                 .font(ewe::font::sans(ewe::iced::font::Weight::Semibold))
-                .class(if disabled { TextClass::Disabled } else { TextClass::Primary });
+                .class(if disabled {
+                    TextClass::Disabled
+                } else {
+                    TextClass::Primary
+                });
             let sub = styled(Type::Body, p.sub).class(TextClass::Secondary);
             let body = column![name, sub].spacing(s.space_xxs).width(Length::Fill);
             iced_button(body)
@@ -205,56 +246,127 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         })
         .collect();
     let character = group("Character")
-        .desc(if all_on && active.is_empty() { "Custom: your own mix from Fine-tune below." } else { "" })
+        .desc(if all_on && active.is_empty() {
+            "Custom: your own mix from Fine-tune below."
+        } else {
+            ""
+        })
         .bare()
         .setting("Character", fill_grid(cards, 7.0 * s.control_md, s.space_s));
 
-    let mut fine = group("Fine-tune").desc("Changes apply at once. Open a window or switch workspaces to see them.");
+    let mut fine = group("Fine-tune")
+        .desc("Changes apply at once. Open a window or switch workspaces to see them.");
     for d in &ANIM_LEAVES {
         let a = anim.get("anims").and_then(|x| x.get(d.leaf));
         let leaf_on = a.map(|a| js::truthy_of(a.get("on"))).unwrap_or(false);
         let opened = st.open.contains(d.leaf);
         let leaf = d.leaf;
         let sw = switch(leaf_on);
-        let sw = if busy || !all_on { sw } else { sw.on_toggle(move |v| m(Msg::Leaf(leaf, Val::from_pairs([("on", Val::Bool(v))])))) };
-        let caret = icon_button(if opened && leaf_on { "chevron-up" } else { "chevron-down" }, if opened { "Hide settings" } else { "Show settings" })
-            .variant(ewe::theme::IconVariant::Ghost)
-            .size(ControlSize::Sm)
-            .on_press_maybe((leaf_on && all_on).then_some(m(Msg::Fold(leaf))));
-        fine = fine.row(row_of(d.label).sub(summary(d, a)).dim(busy || !all_on).trail(sw).trail(caret));
+        let sw = if busy || !all_on {
+            sw
+        } else {
+            sw.on_toggle(move |v| m(Msg::Leaf(leaf, Val::from_pairs([("on", Val::Bool(v))]))))
+        };
+        let caret = icon_button(
+            if opened && leaf_on {
+                "chevron-up"
+            } else {
+                "chevron-down"
+            },
+            if opened {
+                "Hide settings"
+            } else {
+                "Show settings"
+            },
+        )
+        .variant(ewe::theme::IconVariant::Ghost)
+        .size(ControlSize::Sm)
+        .on_press_maybe((leaf_on && all_on).then_some(m(Msg::Fold(leaf))));
+        fine = fine.row(
+            row_of(d.label)
+                .sub(summary(d, a))
+                .dim(busy || !all_on)
+                .trail(sw)
+                .trail(caret),
+        );
         if opened && leaf_on && all_on {
             let a = a.expect("an animation that is on has its keys");
             let num = |k: &str| a.get(k).map(Val::to_number).unwrap_or(f64::NAN) as f32;
-            let dur = st.dur.get(leaf).copied().unwrap_or_default().shown(num("ms"), 20.0);
+            let dur = st
+                .dur
+                .get(leaf)
+                .copied()
+                .unwrap_or_default()
+                .shown(num("ms"), 20.0);
             fine = fine.row(
-                slider_row("Duration", dur, 80.0..=800.0, 20.0, " ms", busy, move |v| m(Msg::DurMoved(leaf, v)), m(Msg::DurReleased(leaf)))
-                    .indent(true),
+                slider_row(
+                    "Duration",
+                    dur,
+                    80.0..=800.0,
+                    20.0,
+                    " ms",
+                    busy,
+                    move |v| m(Msg::DurMoved(leaf, v)),
+                    m(Msg::DurReleased(leaf)),
+                )
+                .indent(true),
             );
             let curve = a.get("curve").map(Val::to_js_string).unwrap_or_default();
             let curves: Vec<(&str, &str)> = ANIM_CURVES.iter().map(|c| (c.id, c.label)).collect();
             fine = fine.row(
-                select_row("Curve", choices(&curves), &curve, busy, move |v| m(Msg::Leaf(leaf, Val::from_pairs([("curve", Val::Str(v))]))))
-                    .indent(true),
+                select_row("Curve", choices(&curves), &curve, busy, move |v| {
+                    m(Msg::Leaf(leaf, Val::from_pairs([("curve", Val::Str(v))])))
+                })
+                .indent(true),
             );
-            let style = a.get("style").filter(|v| v.truthy()).map(Val::to_js_string).unwrap_or_default();
+            let style = a
+                .get("style")
+                .filter(|v| v.truthy())
+                .map(Val::to_js_string)
+                .unwrap_or_default();
             if let Some(styles) = d.styles {
-                let opts: Vec<(&str, &str)> = styles.iter().map(|s| (*s, style_label(s).unwrap_or(s))).collect();
+                let opts: Vec<(&str, &str)> = styles
+                    .iter()
+                    .map(|s| (*s, style_label(s).unwrap_or(s)))
+                    .collect();
                 fine = fine.row(
-                    select_row("Style", choices(&opts), &style, busy, move |v| m(Msg::Leaf(leaf, Val::from_pairs([("style", Val::Str(v))]))))
-                        .indent(true),
+                    select_row("Style", choices(&opts), &style, busy, move |v| {
+                        m(Msg::Leaf(leaf, Val::from_pairs([("style", Val::Str(v))])))
+                    })
+                    .indent(true),
                 );
             }
             if style == "popin" {
                 let pct = js::or_nullish(a.get("pct"), Val::Num(88.0)).to_number() as f32;
-                let pct = st.pct.get(leaf).copied().unwrap_or_default().shown(pct, 1.0);
+                let pct = st
+                    .pct
+                    .get(leaf)
+                    .copied()
+                    .unwrap_or_default()
+                    .shown(pct, 1.0);
                 fine = fine.row(
-                    slider_row("Pop-in scale", pct, 60.0..=98.0, 1.0, "%", busy, move |v| m(Msg::PctMoved(leaf, v)), m(Msg::PctReleased(leaf)))
-                        .indent(true),
+                    slider_row(
+                        "Pop-in scale",
+                        pct,
+                        60.0..=98.0,
+                        1.0,
+                        "%",
+                        busy,
+                        move |v| m(Msg::PctMoved(leaf, v)),
+                        m(Msg::PctReleased(leaf)),
+                    )
+                    .indent(true),
                 );
             }
         }
     }
-    page(cx, title, desc, None, vec![overall.view(cx), character.view(cx), fine.view(cx)])
+    page(
+        cx,
+        title,
+        desc,
+        None,
+        vec![overall.view(cx), character.view(cx), fine.view(cx)],
+    )
 }
 
 pub fn layers<'a>(_st: &'a State, _cx: &'a Cx) -> Layers<'a> {
@@ -280,7 +392,13 @@ pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
             Task::none()
         }
         "animations-custom" => {
-            if let Some(w) = cx.stores.anim.as_mut().and_then(|a| a.get_mut("anims")).and_then(|x| x.get_mut("windows")) {
+            if let Some(w) = cx
+                .stores
+                .anim
+                .as_mut()
+                .and_then(|a| a.get_mut("anims"))
+                .and_then(|x| x.get_mut("windows"))
+            {
                 w.set("ms", Val::Num(340.0));
             }
             Task::none()
@@ -288,3 +406,15 @@ pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
         _ => Task::none(),
     }
 }
+
+/// dev-mock.html's answers this page owns (None: not this page's command).
+pub fn demo(
+    _d: &crate::demo::Demo,
+    _cmd: &str,
+    _args: &serde_json::Value,
+) -> Option<Result<serde_json::Value, String>> {
+    None
+}
+
+/// What a `--shot` scene changes in the demo's answers for this page.
+pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}

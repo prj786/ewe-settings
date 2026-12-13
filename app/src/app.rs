@@ -114,16 +114,33 @@ impl Settings {
         };
         let version = {
             let api = api.clone();
-            Task::perform(async move { api.shell_version().await.unwrap_or_else(|_| "unknown".into()) }, Message::Version)
+            Task::perform(
+                async move {
+                    api.shell_version()
+                        .await
+                        .unwrap_or_else(|_| "unknown".into())
+                },
+                Message::Version,
+            )
         };
         let addons = self.load_addons(false);
         let page = self.pages.open(self.cx.page, &mut self.cx);
-        Task::batch([page, self.cx.refresh_theme(), addons, prefs, version, Task::done(Message::Probe)])
+        Task::batch([
+            page,
+            self.cx.refresh_theme(),
+            addons,
+            prefs,
+            version,
+            Task::done(Message::Probe),
+        ])
     }
 
     fn load_addons(&self, refresh: bool) -> Task<Message> {
         let api = self.cx.api.clone();
-        Task::perform(async move { api.addons_state(Some(refresh)).await }, Message::Addons)
+        Task::perform(
+            async move { api.addons_state(Some(refresh)).await },
+            Message::Addons,
+        )
     }
 
     /// The page on screen becomes `p` (a click, a key, a result, `--page`).
@@ -146,14 +163,21 @@ impl Settings {
         }
         let t = self.show(p);
         // the page starts at its top
-        let top = operation::snap_to(parts::page_scroll_id(), operation::RelativeOffset { x: 0.0, y: 0.0 });
+        let top = operation::snap_to(
+            parts::page_scroll_id(),
+            operation::RelativeOffset { x: 0.0, y: 0.0 },
+        );
         Task::batch([t, top])
     }
 
     /// `openResult(r, i)`: the result's page, then its row found and marked.
     fn open_result(&mut self, i: usize) -> Task<Message> {
-        let Some(e) = self.find.results.get(i).copied() else { return Task::none() };
-        let Some(page) = PageId::from_id(e.page) else { return Task::none() };
+        let Some(e) = self.find.results.get(i).copied() else {
+            return Task::none();
+        };
+        let Some(page) = PageId::from_id(e.page) else {
+            return Task::none();
+        };
         self.find.picked = Some(i);
         self.found_seq += 1;
         self.reveal_tries = 0;
@@ -169,7 +193,10 @@ impl Settings {
         let shown = self.show(page);
         let seq = self.found_seq;
         let look = if e.is_page {
-            operation::snap_to(parts::page_scroll_id(), operation::RelativeOffset { x: 0.0, y: 0.0 })
+            operation::snap_to(
+                parts::page_scroll_id(),
+                operation::RelativeOffset { x: 0.0, y: 0.0 },
+            )
         } else {
             self.reveal(seq)
         };
@@ -177,17 +204,20 @@ impl Settings {
     }
 
     fn reveal(&self, seq: u64) -> Task<Message> {
-        crate::reveal::reveal(parts::found_id(), parts::page_scroll_id()).map(move |ok| Message::Revealed(seq, ok))
+        crate::reveal::reveal(parts::found_id(), parts::page_scroll_id())
+            .map(move |ok| Message::Revealed(seq, ok))
     }
 
     fn revealed(&mut self, seq: u64, ok: bool) -> Task<Message> {
-        let Some(f) = self.cx.found.as_mut().filter(|f| f.seq == seq) else { return Task::none() };
+        let Some(f) = self.cx.found.as_mut().filter(|f| f.seq == seq) else {
+            return Task::none();
+        };
         if ok {
             f.marked = Some(Instant::now());
             if self.hold_marks {
                 return Task::none();
             }
-            return Task::perform(tokio::time::sleep(MARK), move |_| Message::Unmark(seq));
+            return after(MARK, Message::Unmark(seq));
         }
         self.reveal_tries += 1;
         // a row that names its whole group ("Glass") may only be the group;
@@ -198,10 +228,15 @@ impl Settings {
         }
         if self.reveal_tries >= 40 {
             // nothing to find: the page from its top
-            self.cx.found.as_mut().map(|f| f.hit = None);
-            return operation::snap_to(parts::page_scroll_id(), operation::RelativeOffset { x: 0.0, y: 0.0 });
+            if let Some(f) = self.cx.found.as_mut() {
+                f.hit = None;
+            }
+            return operation::snap_to(
+                parts::page_scroll_id(),
+                operation::RelativeOffset { x: 0.0, y: 0.0 },
+            );
         }
-        Task::perform(tokio::time::sleep(RETRY), move |_| Message::RevealRetry(seq))
+        after(RETRY, Message::RevealRetry(seq))
     }
 
     /// Find a setting's messages (also a scene's typing).
@@ -218,7 +253,10 @@ impl Settings {
             }
             FindMsg::Open => {
                 self.find.open = true;
-                Task::batch([ewe::focus::to(find::field_id()), operation::select_all(find::field_id())])
+                Task::batch([
+                    ewe::focus::to(find::field_id()),
+                    operation::select_all(find::field_id()),
+                ])
             }
             FindMsg::Close => {
                 self.find.close();
@@ -241,7 +279,7 @@ impl Settings {
         self.cx.misses = if up { 0 } else { self.cx.misses + 1 };
         self.cx.shell_up = up || self.cx.misses < 2;
         if self.cx.misses == 1 {
-            return Task::perform(tokio::time::sleep(Duration::from_millis(1500)), |_| Message::Probe); // ewe-lint: allow — App.svelte's retry
+            return after(Duration::from_millis(1500), Message::Probe); // ewe-lint: allow — App.svelte's retry
         }
         Task::none()
     }
@@ -249,9 +287,20 @@ impl Settings {
     /// The window's tier for this frame.
     fn tier(&self, core: &Core) -> (Tier, bool) {
         let w = self.launch.shot_width.unwrap_or(core.window_size.width);
-        let tier = Tier { compact: w < 720.0, narrow: w < 480.0 }; // ewe-lint: allow — the CSS breakpoints
+        let tier = Tier {
+            compact: w < 720.0,
+            narrow: w < 480.0,
+        }; // ewe-lint: allow — the CSS breakpoints
         (tier, tier.compact && !self.find.searching())
     }
+}
+
+/// `m` after `d`. The timer is made when the task runs (on the runtime), never
+/// when `update` builds it.
+pub fn after(d: Duration, m: Message) -> Task<Message> {
+    Task::perform(async move { tokio::time::sleep(d).await }, move |_| {
+        m.clone()
+    })
 }
 
 /// How long Find a setting's mark stays (search.js).
@@ -271,7 +320,12 @@ impl App for Settings {
         // no minimum size: Hyprland gives a tiled window its tile whatever it
         // asks for (the Tauri window asked for none); not remembered: the
         // Tauri window opened at 1020 × 700 every time
-        AppSettings { size: WINDOW, min_size: None, remember_windows: false, ..AppSettings::default() }
+        AppSettings {
+            size: WINDOW,
+            min_size: None,
+            remember_windows: false,
+            ..AppSettings::default()
+        }
     }
 
     fn init(core: &Core) -> (Self, Task<Message>) {
@@ -280,7 +334,10 @@ impl App for Settings {
         let (api, demo) = match &launch.shot {
             Some(scene) => {
                 let dark = ewe::theme::tokens().mode == ewe::theme::Mode::Dark;
-                (Api::fake(Arc::new(crate::demo::Demo::for_scene(scene, dark))), true)
+                (
+                    Api::fake(Arc::new(crate::demo::Demo::for_scene(scene, dark))),
+                    true,
+                )
             }
             None => (Api::real(), false),
         };
@@ -314,23 +371,32 @@ impl App for Settings {
             }
             Message::Probe => {
                 let api = self.cx.api.clone();
-                Task::perform(async move { api.shell_running().await.unwrap_or(false) }, Message::Probed)
+                Task::perform(
+                    async move { api.shell_running().await.unwrap_or(false) },
+                    Message::Probed,
+                )
             }
             Message::Probed(up) => self.probed(up),
             Message::StartShell => {
                 self.cx.shell_restarting = true;
                 let api = self.cx.api.clone();
-                Task::perform(async move { api.restart_shell().await }, Message::ShellStarted)
+                Task::perform(
+                    async move { api.restart_shell().await },
+                    Message::ShellStarted,
+                )
             }
             Message::ShellStarted(r) => {
                 if let Err(e) = r {
                     self.cx.fail(e);
                 }
-                Task::perform(tokio::time::sleep(Duration::from_millis(2500)), |_| Message::ShellCheck) // ewe-lint: allow — stores.js' 2.5 s
+                after(Duration::from_millis(2500), Message::ShellCheck) // ewe-lint: allow — stores.js' 2.5 s
             }
             Message::ShellCheck => {
                 let api = self.cx.api.clone();
-                Task::perform(async move { api.shell_running().await.unwrap_or(false) }, Message::ShellChecked)
+                Task::perform(
+                    async move { api.shell_running().await.unwrap_or(false) },
+                    Message::ShellChecked,
+                )
             }
             Message::ShellChecked(up) => {
                 self.cx.shell_up = up;
@@ -342,14 +408,23 @@ impl App for Settings {
                 match r {
                     Ok(v) => self.cx.addons.state = v,
                     // no answer at all: behave like an old ewe, hide nothing
-                    Err(_) => self.cx.addons = crate::cx::Addons { loaded: true, ..Default::default() },
+                    Err(_) => {
+                        self.cx.addons = crate::cx::Addons {
+                            loaded: true,
+                            ..Default::default()
+                        }
+                    }
                 }
                 Task::none()
             }
             Message::Focused => {
                 // plugins are installed in Komble, next door: their rows appear
                 // without a relaunch; the shell and the look are asked again
-                Task::batch([self.load_addons(true), Task::done(Message::Probe), self.cx.refresh_theme()])
+                Task::batch([
+                    self.load_addons(true),
+                    Task::done(Message::Probe),
+                    self.cx.refresh_theme(),
+                ])
             }
             Message::DismissError => {
                 self.cx.error.clear();
@@ -369,7 +444,9 @@ impl App for Settings {
                 None => Task::none(),
             },
             Message::Revealed(seq, ok) => self.revealed(seq, ok),
-            Message::RevealRetry(seq) if self.cx.found.as_ref().is_some_and(|f| f.seq == seq) => self.reveal(seq),
+            Message::RevealRetry(seq) if self.cx.found.as_ref().is_some_and(|f| f.seq == seq) => {
+                self.reveal(seq)
+            }
             Message::RevealRetry(_) => Task::none(),
             Message::Unmark(seq) => {
                 if let Some(f) = self.cx.found.as_mut().filter(|f| f.seq == seq) {
@@ -405,14 +482,22 @@ impl App for Settings {
     fn view<'a>(&'a self, core: &'a Core) -> Element<'a, Message> {
         let (tier, compact) = self.tier(core);
         self.cx.tier.set(tier);
-        let rail = crate::rail::view(self, compact);
-        let mut pane = ewe::iced::widget::Column::new().width(Length::Fill).height(Length::Fill);
+        let height = self.launch.shot_height.unwrap_or(core.window_size.height);
+        let rail = crate::rail::view(self, compact, height);
+        let mut pane = ewe::iced::widget::Column::new()
+            .width(Length::Fill)
+            .height(Length::Fill);
         if !self.cx.error.is_empty() {
             pane = pane.push(
-                parts::alert(Tone::Danger, None, Some(&self.cx.error)).banner().dismiss(Message::DismissError),
+                parts::alert(Tone::Danger, None, Some(&self.cx.error))
+                    .banner()
+                    .dismiss(Message::DismissError),
             );
         }
         pane = pane.push(self.pages.view(self.cx.page, &self.cx));
+        // the pane's 1px edge takes room in CSS (border-box) and none in
+        // iced: the banner and the page start inside it
+        let pane = container(pane).padding(ewe::theme::tokens().shape.border_1);
         let shell = app_shell(rail, pane);
         let layers = self.pages.layers(self.cx.page, &self.cx);
         let shell = with_sheet(shell, layers.sheet);
@@ -421,16 +506,27 @@ impl App for Settings {
         // window's widgets keep their state when a toast comes or goes;
         // `.toasts { bottom: space-s + space-xs }`
         let s = ewe::theme::tokens().size;
-        let toasts = toaster(space().width(Length::Fill).height(Length::Fill), &self.cx.toasts, Message::Toast);
+        let toasts = toaster(
+            space().width(Length::Fill).height(Length::Fill),
+            &self.cx.toasts,
+            Message::Toast,
+        );
         let lift = (s.space_s + s.space_xs - s.window_gap).max(0.0);
-        let toasts = container(toasts).padding(Padding { bottom: lift, ..Padding::ZERO });
+        let toasts = container(toasts).padding(Padding {
+            bottom: lift,
+            ..Padding::ZERO
+        });
         let root: Element<'a, Message> = stack![shell, toasts].into();
         match (self.launch.shot_width, self.launch.shot_height) {
             (None, None) => root,
-            (w, h) => container(container(root).width(w.unwrap_or(WINDOW.width)).height(h.unwrap_or(WINDOW.height)))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
+            (w, h) => container(
+                container(root)
+                    .width(w.unwrap_or(WINDOW.width))
+                    .height(h.unwrap_or(WINDOW.height)),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
         }
     }
 

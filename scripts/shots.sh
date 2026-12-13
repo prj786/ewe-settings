@@ -6,7 +6,7 @@
 #
 #   scripts/shots.sh <binary> <folder> [scene…]
 #
-light>[-a11y]/|light>[-a11y]/ (XDG_CONFIG_HOMEs with a
+# <folder> gets app-theme-<dark|light>[-a11y]/ (XDG_CONFIG_HOMEs with a
 # quickshell/theme-tokens.json from ewe-theme build — every accessibility mode
 # on for the -a11y ones, the scenes that show them), new/ and a throwaway
 # home/. A scene is laid out at 1020×700 (the window's size) inside cage's
@@ -17,18 +17,8 @@ here=$(dirname "$(realpath "$0")")
 repo=$(realpath "$here/..")
 scenes=("$@")
 if [ ${#scenes[@]} -eq 0 ]; then
-  scenes=(appearance find-results find-empty find-reveal toast toast-action error-banner shell-down
-    appearance-end appearance-glass appearance-glass-low appearance-solid appearance-user-scheme
-    appearance-scheme-menu appearance-remove appearance-custom-accent appearance-import
-    appearance-import-json appearance-import-error
-    wallpaper wallpaper-empty wallpaper-video
-    animations animations-expanded animations-end animations-off animations-custom animations-loading
-    accessibility accessibility-on
-    appearance-w700 appearance-w560 appearance-w880 appearance-w460
-    wallpaper-w700 wallpaper-w560 wallpaper-w880
-    animations-w700 animations-w560 animations-w880
-    accessibility-w700 accessibility-w560 accessibility-w880
-    find-results-w560 find-results-w700 appearance-import-w560)
+  # every scene of the parity checklist (scripts/scenes.md, mock-shots.sh --list)
+  mapfile -t scenes < <(sed -n 's/^| `\([a-z0-9-]*\)` |.*/\1/p' "$here/scenes.md")
 fi
 ewe=${EWE_DIR:-}
 if [ -z "$ewe" ]; then
@@ -55,7 +45,8 @@ for scene in "${scenes[@]}"; do
   fi
   for v in dark light; do
     mode=""
-    case "$base" in appearance-solid|accessibility-on) mode=-a11y ;; esac
+    # the scenes with every accessibility mode on (mock-shots.sh's `$a11y`)
+    grep -q "^scene $base .*\$a11y" "$here/mock-shots.sh" && mode=-a11y
     HOME="$dir/home" "$here/shot.sh" "$bin" "$dir/app-theme-$v$mode" "$dir/new/$scene-$v.png" \
       --shot="$scene" --shot-width="$w" --shot-height="$h" >/dev/null
     echo "$scene-$v"

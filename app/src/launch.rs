@@ -20,7 +20,11 @@ pub struct Launch {
 
 impl Launch {
     pub fn parse(args: &Args) -> Launch {
-        let num = |k: &str| args.value(k).and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.0);
+        let num = |k: &str| {
+            args.value(k)
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| *v > 0.0)
+        };
         Launch {
             page: settings_core::launch::page_arg(&args.raw).and_then(|id| PageId::from_id(&id)),
             shot: args.value("--shot").map(String::from),
@@ -36,12 +40,18 @@ mod tests {
     use std::path::PathBuf;
 
     fn launch(raw: &[&str]) -> Launch {
-        Launch::parse(&Args::parse(raw.iter().map(|s| s.to_string()).collect(), PathBuf::from("/home/a")))
+        Launch::parse(&Args::parse(
+            raw.iter().map(|s| s.to_string()).collect(),
+            PathBuf::from("/home/a"),
+        ))
     }
 
     #[test]
     fn the_page_flag_in_both_spellings_and_the_shot_flags() {
-        assert_eq!(launch(&["--page", "wallpaper"]).page, Some(PageId::Wallpaper));
+        assert_eq!(
+            launch(&["--page", "wallpaper"]).page,
+            Some(PageId::Wallpaper)
+        );
         assert_eq!(launch(&["--page=network"]).page, Some(PageId::Network));
         assert_eq!(launch(&["--page=nope"]).page, None);
         assert_eq!(launch(&[]).page, None);

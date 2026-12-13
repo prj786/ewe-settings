@@ -40,7 +40,8 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::Set(key, value) => {
             st.busy = true;
             crate::job!(cx, |r| m(Msg::Ran(Box::new(r))), |api, st, fx, out| {
-                api.set_conf(format!("desktop.accessibility.{key}"), value).await?;
+                api.set_conf(format!("desktop.accessibility.{key}"), value)
+                    .await?;
                 out.theme = cx::fetch_theme(api).await;
             })
         }
@@ -118,3 +119,15 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
 pub fn scene(_st: &mut State, _cx: &mut Cx, _scene: &str) -> Task<Message> {
     Task::none()
 }
+
+/// dev-mock.html's answers this page owns (None: not this page's command).
+pub fn demo(
+    _d: &crate::demo::Demo,
+    _cmd: &str,
+    _args: &serde_json::Value,
+) -> Option<Result<serde_json::Value, String>> {
+    None
+}
+
+/// What a `--shot` scene changes in the demo's answers for this page.
+pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}

@@ -448,7 +448,103 @@ fn cases() -> Vec<Value> {
             json!({ "name": format!("flow-{n}"), "steps": steps, "prefs": file, "file": file, "answers": fail(cmd) }),
         );
     }
+    c.extend(cases_desktop());
+    c.extend(cases_net());
+    c.extend(cases_devices());
+    c.extend(cases_system());
     c
+}
+
+// The phase-2 slices' cases, one function each (so their branches never edit
+// the same lines): append `json!` cases as above, then give the Rust its arm
+// in the slice's `call_*` / `constant_*` / `flow_*` below.
+
+/// desktop: displays (monitors.lua follows the shell's HyprMon.qml — the lead's
+/// decision), window rules, shortcuts, cleanExec, the layout flows.
+fn cases_desktop() -> Vec<Value> {
+    vec![]
+}
+
+/// net: Network and Bluetooth have no hypr.js part; their parsers, if any.
+fn cases_net() -> Vec<Value> {
+    vec![]
+}
+
+/// devices: input (parseInputBlocks, inputLua, deviceLua, KB_*), hypridle.
+fn cases_devices() -> Vec<Value> {
+    vec![]
+}
+
+/// system: APP_CATS and what Default apps, Time and place, Language and User
+/// compute.
+fn cases_system() -> Vec<Value> {
+    vec![]
+}
+
+/// The slices' functions (`None`: not theirs).
+fn call_desktop(_name: &str, _args: &[Value]) -> Option<Val> {
+    None
+}
+fn call_net(_name: &str, _args: &[Value]) -> Option<Val> {
+    None
+}
+fn call_devices(_name: &str, _args: &[Value]) -> Option<Val> {
+    None
+}
+fn call_system(_name: &str, _args: &[Value]) -> Option<Val> {
+    None
+}
+
+/// The slices' tables (`None`: not theirs).
+fn constant_desktop(_name: &str) -> Option<Val> {
+    None
+}
+fn constant_net(_name: &str) -> Option<Val> {
+    None
+}
+fn constant_devices(_name: &str) -> Option<Val> {
+    None
+}
+fn constant_system(_name: &str) -> Option<Val> {
+    None
+}
+
+/// The slices' flows: `Some(result)` when the flow is theirs.
+async fn flow_desktop(
+    _flow: &str,
+    _args: &[Value],
+    _api: &Api,
+    _st: &mut Stores,
+    _fx: &mut Effects,
+) -> Option<Result<(), String>> {
+    None
+}
+async fn flow_net(
+    _flow: &str,
+    _args: &[Value],
+    _api: &Api,
+    _st: &mut Stores,
+    _fx: &mut Effects,
+) -> Option<Result<(), String>> {
+    None
+}
+async fn flow_devices(
+    _flow: &str,
+    _args: &[Value],
+    _api: &Api,
+    _st: &mut Stores,
+    _fx: &mut Effects,
+) -> Option<Result<(), String>> {
+    None
+}
+async fn flow_system(
+    _flow: &str,
+    _args: &[Value],
+    _api: &Api,
+    _st: &mut Stores,
+    _fx: &mut Effects,
+) -> Option<Result<(), String>> {
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -597,7 +693,11 @@ fn constant(name: &str) -> Val {
                 })
                 .collect(),
         ),
-        other => panic!("no constant {other}"),
+        other => constant_desktop(other)
+            .or_else(|| constant_net(other))
+            .or_else(|| constant_devices(other))
+            .or_else(|| constant_system(other))
+            .unwrap_or_else(|| panic!("no constant {other}")),
     }
 }
 
@@ -651,7 +751,11 @@ fn call(name: &str, args: &[Value]) -> Val {
         }
         "hypr.isVideo" => Val::Bool(wallpapers::is_video(&a(0).to_js_string())),
         "hypr.isGif" => Val::Bool(wallpapers::is_gif(&a(0).to_js_string())),
-        other => panic!("no function {other} in the Rust dispatch — add its arm"),
+        other => call_desktop(other, args)
+            .or_else(|| call_net(other, args))
+            .or_else(|| call_devices(other, args))
+            .or_else(|| call_system(other, args))
+            .unwrap_or_else(|| panic!("no function {other} in the Rust dispatch — add its arm")),
     }
 }
 
@@ -758,7 +862,21 @@ fn flows(case: &Value) -> Value {
                     animations::reapply_for_speed(&api, &mut st, &mut fx).await;
                     Ok(())
                 }
-                other => panic!("no flow {other} in the Rust dispatch — add its arm"),
+                other => {
+                    let mut r = flow_desktop(other, &args, &api, &mut st, &mut fx).await;
+                    if r.is_none() {
+                        r = flow_net(other, &args, &api, &mut st, &mut fx).await;
+                    }
+                    if r.is_none() {
+                        r = flow_devices(other, &args, &api, &mut st, &mut fx).await;
+                    }
+                    if r.is_none() {
+                        r = flow_system(other, &args, &api, &mut st, &mut fx).await;
+                    }
+                    r.unwrap_or_else(|| {
+                        panic!("no flow {other} in the Rust dispatch — add its arm")
+                    })
+                }
             };
             if let Err(e) = r {
                 fx.errors.push(format!("throw: {e}"));

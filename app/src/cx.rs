@@ -45,7 +45,10 @@ impl Default for Addons {
 
 impl Addons {
     fn legacy(&self) -> bool {
-        self.state.get("legacy").and_then(Value::as_bool).unwrap_or(true)
+        self.state
+            .get("legacy")
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     }
 
     /// `hasAddon(s, id)`: installed and on (or any plugin on an old ewe).
@@ -98,7 +101,13 @@ pub struct Ran<T = ()> {
 
 impl<T> Default for Ran<T> {
     fn default() -> Self {
-        Ran { stores: None, fx: Effects::default(), theme: None, data: None, failed: None }
+        Ran {
+            stores: None,
+            fx: Effects::default(),
+            theme: None,
+            data: None,
+            failed: None,
+        }
     }
 }
 
@@ -179,6 +188,9 @@ pub struct Cx {
     /// The error banner (stores.js `errorMsg`), "" for none.
     pub error: String,
     pub toasts: Toasts<Message>,
+    /// The last toast's words (tests read them: a toast's `**bold**` spans
+    /// are not one text to `has_text`).
+    pub said: Option<String>,
     /// The page on screen.
     pub page: PageId,
     pub found: Option<Found>,
@@ -205,6 +217,7 @@ impl Cx {
             addons: Addons::default(),
             error: String::new(),
             toasts: Toasts::new(),
+            said: None,
             page: PageId::Appearance,
             found: None,
             tier: Cell::new(Tier::default()),
@@ -233,18 +246,22 @@ impl Cx {
 
     /// The look `ewe-theme show` answered.
     pub fn set_theme(&mut self, t: Value) {
-        use ewe::theme::Rgba;
+        let c = ewe::theme::tokens().color;
         self.accent_presets = settings_core::look::accent_presets(Some(&t))
             .into_iter()
             .filter_map(|p| {
-                let color = Rgba::parse(&p.hex)?;
-                let ink = p.ink.as_deref().and_then(Rgba::parse).unwrap_or_else(|| {
+                let color = data_colour(&p.hex)?;
+                let ink = p.ink.as_deref().and_then(data_colour).unwrap_or(
                     match settings_core::look::ink(&p.hex) {
-                        settings_core::look::Ink::Black => Rgba::from_rgba8(0, 0, 0, 255),
-                        settings_core::look::Ink::White => Rgba::from_rgba8(255, 255, 255, 255),
-                    }
-                });
-                Some(ewe::tokens::AccentPreset { name: p.name, color, ink })
+                        settings_core::look::Ink::Black => c.black,
+                        settings_core::look::Ink::White => c.neutral_0,
+                    },
+                );
+                Some(ewe::tokens::AccentPreset {
+                    name: p.name,
+                    color,
+                    ink,
+                })
             })
             .collect();
         self.theme = Some(t);
@@ -259,12 +276,22 @@ impl Cx {
     /// stores.js `toast(message, tone)`: one at a time, 5 s (8 s with an
     /// action), `**name**` in weight 600.
     pub fn say(&mut self, words: impl Into<String>, tone: Said) {
-        self.toasts.push(toast(words).icon(glyph(tone)).tone(ewe_tone(tone)));
+        let words = words.into();
+        self.said = Some(words.clone());
+        self.toasts
+            .push(toast(words).icon(glyph(tone)).tone(ewe_tone(tone)));
     }
 
     /// A toast with one action ("Duplicated as **x**" · Apply).
     pub fn say_with(&mut self, words: impl Into<String>, tone: Said, label: &str, then: Message) {
-        self.toasts.push(toast(words).icon(glyph(tone)).tone(ewe_tone(tone)).action(label, then));
+        let words = words.into();
+        self.said = Some(words.clone());
+        self.toasts.push(
+            toast(words)
+                .icon(glyph(tone))
+                .tone(ewe_tone(tone))
+                .action(label, then),
+        );
     }
 
     /// `errorMsg.set(e)`.
@@ -278,7 +305,9 @@ impl Cx {
         if let Some(st) = ran.stores.take() {
             let key_before = settings_core::look::theme_key(&self.stores.prefs);
             st.merge_into(&mut self.stores);
-            if settings_core::look::theme_key(&self.stores.prefs) != key_before && ran.theme.is_none() {
+            if settings_core::look::theme_key(&self.stores.prefs) != key_before
+                && ran.theme.is_none()
+            {
                 // a prefs write moved what the look is built from
                 self.theme_dirty = true;
             }
@@ -310,4 +339,10 @@ pub fn ewe_tone(tone: Said) -> Tone {
         Said::Danger => Tone::Danger,
         Said::Info => Tone::Info,
     }
+}
+
+/// A colour the data names (an accent preset, a scheme's roles, the accent
+/// in use): what the person chose, not a look of this app's.
+pub fn data_colour(hex: &str) -> Option<ewe::theme::Rgba> {
+    ewe::theme::Rgba::parse(hex) // ewe-lint: allow — the data's own colour (a scheme, an accent)
 }

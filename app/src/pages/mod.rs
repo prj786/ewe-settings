@@ -13,6 +13,8 @@
 //! pub fn layers<'a>(st: &'a State, cx: &'a Cx) -> Layers<'a>        // its sheet, its dialog
 //! pub fn subscription(st: &State, cx: &Cx) -> Subscription<Message>   // while it is shown
 //! pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> // --shot=
+//! pub fn demo(d: &Demo, cmd: &str, args: &Value) -> Option<Result<Value, String>> // dev-mock's answers
+//! pub fn demo_scene(d: &mut Demo, scene: &str)       // a scene's changes to them
 //! ```
 //!
 //! A page shown again starts over (its `State` is the default again, then
@@ -129,6 +131,17 @@ macro_rules! registry {
                     $(PageId::$var => $module::scene(&mut self.$module, cx, scene),)*
                 }
             }
+        }
+
+        /// The demo's answer to `cmd` from the page that owns it (dev-mock.html's
+        /// answers live with their page, so the slices never share a match).
+        pub fn demo(d: &crate::demo::Demo, cmd: &str, args: &serde_json::Value) -> Option<Result<serde_json::Value, String>> {
+            None$(.or_else(|| $module::demo(d, cmd, args)))*
+        }
+
+        /// A scene's changes to the demo's answers, page by page.
+        pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+            $($module::demo_scene(d, scene);)*
         }
 
         /// The page on screen's subscription (a page off screen runs none).

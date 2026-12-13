@@ -118,6 +118,10 @@ impl Api {
             .await
             .map(|_| ())
     }
+    /// `conf_get` (backend.rs): a key of ewe.conf, null when unset
+    pub async fn conf_get(&self, key: String) -> Result<Value, String> {
+        self.call("conf_get", json!({ "key": key })).await
+    }
     /// `read_config` (backend.rs)
     pub async fn read_config(&self, rel: String) -> Result<String, String> {
         self.call("read_config", json!({ "rel": rel })).await
@@ -298,6 +302,14 @@ impl Api {
     /// `game_set` (backend.rs)
     pub async fn game_set(&self, on: bool) -> Result<Value, String> {
         self.call("game_set", json!({ "on": on })).await
+    }
+    /// `power_limits` (backend.rs): `ewe-power status`, null without it
+    pub async fn power_limits(&self) -> Result<Value, String> {
+        self.call("power_limits", json!({})).await
+    }
+    /// `set_power_limits` (backend.rs): `ewe-power set auto|off`
+    pub async fn set_power_limits(&self, on: bool) -> Result<Value, String> {
+        self.call("set_power_limits", json!({ "on": on })).await
     }
     /// `set_charge_limit` (backend.rs)
     pub async fn set_charge_limit(&self, pct: i64) -> Result<(), String> {
@@ -591,6 +603,7 @@ fn to<T: Serialize>(v: T) -> Value {
 async fn real(cmd: &str, a: Value) -> Result<Value, String> {
     Ok(match cmd {
         "set_conf" => to(backend::set_conf(arg(&a, "key")?, arg(&a, "value")?).await?),
+        "conf_get" => to(backend::conf_get(arg(&a, "key")?).await?),
         "read_config" => to(backend::read_config(arg(&a, "rel")?).await?),
         "write_config" => to(backend::write_config(arg(&a, "rel")?, arg(&a, "content")?).await?),
         "remove_config" => to(backend::remove_config(arg(&a, "rel")?).await?),
@@ -635,6 +648,8 @@ async fn real(cmd: &str, a: Value) -> Result<Value, String> {
         "set_power_profile" => to(backend::set_power_profile(arg(&a, "profile")?).await?),
         "game_status" => to(backend::game_status().await?),
         "game_set" => to(backend::game_set(arg(&a, "on")?).await?),
+        "power_limits" => to(backend::power_limits().await?),
+        "set_power_limits" => to(backend::set_power_limits(arg(&a, "on")?).await?),
         "set_charge_limit" => to(backend::set_charge_limit(arg(&a, "pct")?).await?),
         "set_kbd_backlight" => to(backend::set_kbd_backlight(arg(&a, "value")?).await?),
         "qs_ipc" => {

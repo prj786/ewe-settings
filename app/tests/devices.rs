@@ -40,7 +40,7 @@ fn sv(m: saver::Msg) -> Message {
 }
 
 /// The commands that change something.
-const WRITES: [&str; 16] = [
+const WRITES: [&str; 17] = [
     "set_conf",
     "write_prefs",
     "write_config",
@@ -54,6 +54,7 @@ const WRITES: [&str; 16] = [
     "set_charge_limit",
     "set_kbd_backlight",
     "game_set",
+    "set_power_limits",
     "restart_shell",
     "per_window_kb",
     "ime",
@@ -751,7 +752,7 @@ fn power_shows_the_laptop_and_each_command_reads_back_after_400_ms() {
     let mut a = started(&tap, &core, &mut run);
     tap.take();
     go(&mut a, &core, &mut run, PageId::Power);
-    assert_eq!(names(&tap), ["power_info", "game_status"]);
+    assert_eq!(names(&tap), READ);
     {
         let mut ui = test::app(&a, &core);
         for w in [
@@ -760,8 +761,16 @@ fn power_shows_the_laptop_and_each_command_reads_back_after_400_ms() {
             "Charge limit",
             "Brightness",
             "Power profile",
+            "Quiet power limits",
+            "Balanced holds the processor at 17 W, like Windows",
             "Also in Quick settings",
             "Game mode level",
+            "Balanced on this laptop: quiet, no performance fan curve",
+            "Games open on",
+            "Now Samsung S60D: the largest external display when one is on, else the built-in one",
+            "Open games fullscreen",
+            "Frame rate cap",
+            "This display has no variable refresh: a steady 50 looks smoother than 55–75",
             "CPU boost",
             "Not allowed yet",
             "Low power mode",
@@ -792,7 +801,7 @@ fn power_shows_the_laptop_and_each_command_reads_back_after_400_ms() {
         tap.take();
         run.send(&mut a, &core, pw(msg));
         run.settle(&mut a, &core, SOON);
-        assert_eq!(names(&tap), [cmd, "power_info", "game_status"], "{cmd}");
+        assert_eq!(names(&tap), [&[cmd][..], &READ].concat(), "{cmd}");
         assert_eq!(tap.of(cmd)[0], args);
         assert_eq!(a.cx.said.as_deref(), Some(said));
     }
@@ -823,13 +832,14 @@ fn game_mode_and_the_power_preferences() {
     run.send(&mut a, &core, pw(power::Msg::Game(true)));
     assert!(a.pages.power.game_busy);
     run.settle(&mut a, &core, SOON);
-    assert_eq!(names(&tap), ["game_set", "power_info", "game_status"]);
+    assert_eq!(names(&tap), [&["game_set"][..], &READ].concat());
     assert_eq!(tap.of("game_set")[0], json!({ "on": true }));
     assert_eq!(a.cx.said.as_deref(), Some("Game mode on"));
     assert!(!a.pages.power.game_busy);
     {
+        // Auto on a laptop runs Balanced
         let mut ui = test::app(&a, &core);
-        assert!(ui.has_text("On, Ultra, while a game runs"));
+        assert!(ui.has_text("On, Balanced, while a game runs"));
     }
     // the preferences, as setPrefs sends them
     for (msg, patch) in [
@@ -850,7 +860,204 @@ fn game_mode_and_the_power_preferences() {
         assert_eq!(tap.of("write_prefs"), [json!({ "patch": patch })]);
     }
     let mut ui = test::app(&a, &core);
-    assert!(ui.has_text("Quiet banners, no window effects, and GameMode's CPU boost"));
+    assert!(ui.has_text(
+        "Quiet banners, no window effects and GameMode's CPU boost, without the louder fan curve"
+    ));
+}
+
+/// What opening Power reads: the power state, game mode, `[desktop.game]`
+/// (this ewe-game knows its keys) and the power limits.
+const READ: [&str; 4] = ["power_info", "game_status", "conf_get", "power_limits"];
+
+#[test]
+fn where_and_how_games_open_go_to_ewe_conf_and_read_back() {
+    let (tap, core, mut run) = (Tap::new(Demo::new(true)), core(), Runner::new());
+    let mut a = started(&tap, &core, &mut run);
+    go(&mut a, &core, &mut run, PageId::Power);
+    assert_eq!(tap.of("conf_get"), [json!({ "key": "desktop.game" })]);
+    // each control is one `ewe-conf set desktop.game.<key>`, then the page
+    // reads ewe-game's resolved values again; no prefs, no other write
+    for (msg, key, value, words) in [
+        (
+            power::Msg::GameFps("60".into()),
+            "fps_cap",
+            json!(60),
+            "60 does not divide this display's 100 Hz evenly: 50 looks smoother",
+        ),
+        (
+            power::Msg::GameFps("50".into()),
+            "fps_cap",
+            json!(50),
+            "50 divides this display's 100 Hz evenly: smooth and steady",
+        ),
+        (
+            power::Msg::GameFps("auto".into()),
+            "fps_cap",
+            json!("auto"),
+            "Auto holds 50, half of this display's 100 Hz: steadier than 55–75",
+        ),
+        (
+            power::Msg::GameDisplay("eDP-1".into()),
+            "display",
+            json!("eDP-1"),
+            "Auto: no cap, as variable refresh keeps any rate smooth",
+        ),
+        (
+            power::Msg::GameFps("off".into()),
+            "fps_cap",
+            json!("off"),
+            "Variable refresh is on here: no cap needed",
+        ),
+        (
+            power::Msg::GameFullscreen(false),
+            "fullscreen",
+            json!(false),
+            "Always this display while it is connected",
+        ),
+        (
+            power::Msg::GameDisplay("auto".into()),
+            "display",
+            json!("auto"),
+            "Now Samsung S60D: the largest external display when one is on, else the built-in one",
+        ),
+    ] {
+        tap.take();
+        run.send(&mut a, &core, pw(msg));
+        run.settle(&mut a, &core, SOON);
+        assert_eq!(names(&tap), [&["set_conf"][..], &READ].concat(), "{key}");
+        assert_eq!(
+            tap.of("set_conf"),
+            [json!({ "key": format!("desktop.game.{key}"), "value": value })]
+        );
+        assert_eq!(a.pages.power.conf[key], value, "{key}: read back");
+        let mut ui = test::app(&a, &core);
+        assert!(ui.has_text(words), "{words}");
+    }
+    // the level stays a preference (gameLevel → desktop.game.level)
+    tap.take();
+    run.send(&mut a, &core, pw(power::Msg::GameLevel("auto".into())));
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(
+        tap.of("write_prefs"),
+        [json!({ "patch": { "gameLevel": "auto" } })]
+    );
+    assert!(tap.of("set_conf").is_empty());
+}
+
+#[test]
+fn quiet_power_limits_go_through_ewe_power_not_ewe_conf() {
+    let (tap, core, mut run) = (Tap::new(Demo::new(true)), core(), Runner::new());
+    let mut a = started(&tap, &core, &mut run);
+    go(&mut a, &core, &mut run, PageId::Power);
+    tap.take();
+    run.send(&mut a, &core, pw(power::Msg::Limits(false)));
+    assert!(a.pages.power.limits_busy);
+    // a second press while ewe-power works is ignored
+    run.send(&mut a, &core, pw(power::Msg::Limits(false)));
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(names(&tap), [&["set_power_limits"][..], &READ].concat());
+    assert_eq!(tap.of("set_power_limits"), [json!({ "on": false })]);
+    assert!(tap.of("set_conf").is_empty() && tap.of("write_prefs").is_empty());
+    assert_eq!(a.cx.said.as_deref(), Some("Quiet power limits off"));
+    assert!(!a.pages.power.limits_busy);
+    {
+        let mut ui = test::app(&a, &core);
+        assert!(ui.has_text("Off: the processor may draw up to 37 W in every profile"));
+    }
+    tap.take();
+    run.send(&mut a, &core, pw(power::Msg::Limits(true)));
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(tap.of("set_power_limits"), [json!({ "on": true })]);
+    assert_eq!(a.cx.said.as_deref(), Some("Quiet power limits on"));
+    {
+        let mut ui = test::app(&a, &core);
+        assert!(ui.has_text("Balanced holds the processor at 17 W, like Windows"));
+    }
+    // a refusal: the banner, the switch free again, nothing read
+    tap.take();
+    tap.answer("set_power_limits", Err("ewe-power: not allowed".into()));
+    run.send(&mut a, &core, pw(power::Msg::Limits(false)));
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(names(&tap), ["set_power_limits"]);
+    assert_eq!(a.cx.error, "ewe-power: not allowed");
+    assert!(!a.pages.power.limits_busy);
+}
+
+#[test]
+fn an_older_ewe_keeps_the_gaming_rows_it_had() {
+    // an ewe-game from before the display and cap keys, no ewe-power
+    let (tap, core, mut run) = (
+        Tap::new(Demo::for_scene("power-gaming-old", true)),
+        core(),
+        Runner::new(),
+    );
+    let mut a = started(&tap, &core, &mut run);
+    tap.take();
+    go(&mut a, &core, &mut run, PageId::Power);
+    assert_eq!(names(&tap), ["power_info", "game_status", "power_limits"]);
+    let mut ui = test::app(&a, &core);
+    for w in [
+        "Game mode level",
+        "Turn on while a game runs",
+        "Close background apps",
+    ] {
+        assert!(ui.has_text(w), "{w}");
+    }
+    assert!(ui.has_text(
+        "Also the Performance power profile and ewe's background apps closed. Louder on a laptop"
+    ));
+    for w in [
+        "Games open on",
+        "Open games fullscreen",
+        "Frame rate cap",
+        "Quiet power limits",
+    ] {
+        assert!(!ui.has_text(w), "{w} on an older ewe");
+    }
+}
+
+#[test]
+fn a_desktop_on_this_ewe_runs_ultra_and_needs_no_cap_with_variable_refresh() {
+    let (tap, core, mut run) = (
+        Tap::new(Demo::for_scene("power-gaming-desktop", true)),
+        core(),
+        Runner::new(),
+    );
+    let mut a = started(&tap, &core, &mut run);
+    go(&mut a, &core, &mut run, PageId::Power);
+    let mut ui = test::app(&a, &core);
+    for w in [
+        "Ultra on this computer: the Performance power profile, nothing in the background",
+        "Now LG 27GP850: the largest external display when one is on, else the built-in one",
+        "Auto: no cap, as variable refresh keeps any rate smooth",
+    ] {
+        assert!(ui.has_text(w), "{w}");
+    }
+    // nothing to quiet on a desktop
+    assert!(!ui.has_text("Quiet power limits"));
+}
+
+#[test]
+fn what_is_missing_is_said_not_offered() {
+    // no MangoHud, the chosen display unplugged, locked power limits
+    let (tap, core, mut run) = (
+        Tap::new(Demo::for_scene("power-gaming-missing", true)),
+        core(),
+        Runner::new(),
+    );
+    let mut a = started(&tap, &core, &mut run);
+    go(&mut a, &core, &mut run, PageId::Power);
+    let mut ui = test::app(&a, &core);
+    for w in [
+        "Install MangoHud from Komble to cap the frame rate",
+        "Not connected now: games open on Samsung S60D until it is",
+        "Quiet power limits",
+        "This processor's firmware locks its power limits",
+        "Not available",
+    ] {
+        assert!(ui.has_text(w), "{w}");
+    }
+    assert!(!ui.has_text("Balanced holds the processor at 17 W, like Windows"));
 }
 
 #[test]

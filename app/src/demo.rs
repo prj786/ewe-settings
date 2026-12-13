@@ -70,6 +70,9 @@ pub struct Demo {
     pub import_fails: bool,
     /// user-theme.json (write_prefs merges into it).
     prefs: Mutex<Value>,
+    /// ewe.conf as `set_conf` left it: dotted key → value (`conf_get` reads
+    /// a key, or the table of every key under it).
+    conf: Mutex<serde_json::Map<String, Value>>,
     /// What a page's scene set for its own answers (`pages::<page>::demo_scene`
     /// writes, `pages::<page>::demo` reads): free-form, by the page's keys.
     /// Two keys every page may use, read before anything else answers:
@@ -94,6 +97,7 @@ impl Demo {
             wall_conf: String::new(),
             import_fails: false,
             prefs: Mutex::new(scenes("prefs")),
+            conf: Mutex::new(Default::default()),
             extra: Default::default(),
         }
     }
@@ -208,6 +212,35 @@ impl Demo {
         self.extra.insert(format!("cmd:{cmd}"), v);
     }
 
+    /// `d.set_conf(key, v)`: ewe.conf holds `v` at the dotted `key` (as
+    /// `ewe-conf set` would leave it).
+    pub fn set_conf(&self, key: &str, v: Value) {
+        if let Ok(mut c) = self.conf.lock() {
+            c.insert(key.to_string(), v);
+        }
+    }
+
+    /// `ewe-conf get key`: the value, or the table of the keys under it, or
+    /// null.
+    pub fn conf_get(&self, key: &str) -> Value {
+        let Ok(c) = self.conf.lock() else {
+            return Value::Null;
+        };
+        if let Some(v) = c.get(key) {
+            return v.clone();
+        }
+        let under = format!("{key}.");
+        let table: serde_json::Map<String, Value> = c
+            .iter()
+            .filter_map(|(k, v)| k.strip_prefix(&under).map(|k| (k.to_string(), v.clone())))
+            .collect();
+        if table.is_empty() {
+            Value::Null
+        } else {
+            Value::Object(table)
+        }
+    }
+
     /// `d.file(rel, text)`: `read_config` finds `text` in `rel`.
     pub fn file(&mut self, rel: &str, text: impl Into<String>) {
         self.extra.insert(format!("file:{rel}"), json!(text.into()));
@@ -282,7 +315,11 @@ impl Fake for Demo {
                 self.scheme(&args)?
             }
             "blur_available" => json!(true),
-            "set_conf" => Value::Null,
+            "set_conf" => {
+                self.set_conf(&str_arg("key"), a["value"].clone());
+                Value::Null
+            }
+            "conf_get" => self.conf_get(&str_arg("key")),
             "addons_state" => Demo::addons(),
             "open_addons" => json!(true),
             "default_wallpaper_dir" => json!("/usr/share/ewe/system/branding/wallpapers"),

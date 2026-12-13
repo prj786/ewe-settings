@@ -3046,18 +3046,95 @@ pub async fn net_conn_forget(uuid: String) -> Result<(), String> {
 }
 
 /// The machine's name on the network (what DHCP and mDNS announce).
+///
+/// Only `hostnamectl hostname`'s stdout, and only when it succeeded: until
+/// 0.28.1 this read `run_out` (stdout + stderr), so a refused hostnamectl (a
+/// sandbox, a dead hostnamed) answered its error text and the page showed it
+/// as the computer's name. Then `/etc/hostname`, then the kernel's name.
 pub async fn hostname_get() -> Result<String, String> {
-    let h = run_out("hostnamectl", &["hostname"])
+    let ctl = Command::new("hostnamectl")
+        .arg("hostname")
+        .env("LANG", "C")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()
         .await
-        .unwrap_or_default();
-    let h = h.trim();
-    if h.is_empty() {
-        return Ok(std::fs::read_to_string("/etc/hostname")
-            .unwrap_or_default()
-            .trim()
-            .to_string());
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    let etc = std::fs::read_to_string("/etc/hostname").ok();
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/hostname").ok();
+    Ok(pick_hostname([ctl, etc, kernel]))
+}
+
+/// The first answer that reads as a host name: its first line, trimmed, if
+/// that is one word of at most 253 printable characters (`/etc/hostname` may
+/// carry comments and blank lines; an error message has spaces). "" when none.
+fn pick_hostname<const N: usize>(answers: [Option<String>; N]) -> String {
+    answers
+        .into_iter()
+        .flatten()
+        .find_map(|text| {
+            let line = text
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty() && !l.starts_with('#'))?;
+            let one_word =
+                line.len() <= 253 && line.chars().all(|c| c.is_ascii_graphic() || !c.is_ascii());
+            one_word.then(|| line.to_string())
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod hostname_tests {
+    use super::pick_hostname;
+
+    fn s(v: &str) -> Option<String> {
+        Some(v.to_string())
     }
-    Ok(h.to_string())
+
+    #[test]
+    fn hostnamectl_wins_when_it_answered() {
+        assert_eq!(
+            pick_hostname([s("studio\n"), s("other\n"), s("kernel\n")]),
+            "studio"
+        );
+    }
+
+    #[test]
+    fn a_failed_hostnamectl_falls_back_to_etc_hostname() {
+        // hostnamectl refused (None: non-zero exit, stderr never read)
+        assert_eq!(
+            pick_hostname([None, s("studio\n"), s("kernel\n")]),
+            "studio"
+        );
+    }
+
+    #[test]
+    fn an_error_message_is_never_a_name() {
+        let err = s("Failed to connect to bus: No such file or directory\n");
+        assert_eq!(pick_hostname([err, s("studio\n"), None]), "studio");
+    }
+
+    #[test]
+    fn etc_hostname_comments_and_blank_lines_are_skipped() {
+        assert_eq!(
+            pick_hostname([None, s("# set by the installer\n\n  studio  \n"), None]),
+            "studio"
+        );
+    }
+
+    #[test]
+    fn the_kernel_name_is_the_last_resort() {
+        assert_eq!(pick_hostname([None, None, s("kernel\n")]), "kernel");
+        assert_eq!(pick_hostname([None, s(""), s("kernel\n")]), "kernel");
+    }
+
+    #[test]
+    fn nothing_at_all_is_empty() {
+        assert_eq!(pick_hostname::<3>([None, None, None]), "");
+    }
 }
 
 /// Rename the machine. hostnamed asks polkit, so a password prompt may appear.

@@ -330,7 +330,7 @@ impl<'a> Group<'a> {
         }
         // `.page > * + .group`: 12px more than the page's gap above a group
         // (a margin: outside the box a scene or a search scrolls to)
-        let top = if self.first {
+        let top = if self.first && cx.shell_up {
             0.0
         } else {
             s.space_s + s.space_xs
@@ -849,12 +849,13 @@ impl<'a> From<Alert<'a>> for Element<'a, Message> {
         let side = s.space_s + s.space_xs;
         let pad = Padding {
             top: s.space_s,
+            // a banner keeps its 1px bottom edge's room (transparent in a tone)
+            bottom: s.space_s + if a.banner { t.shape.border_1 } else { 0.0 },
             right: if a.banner || dismissible {
                 side - s.space_xs
             } else {
                 side
             },
-            bottom: s.space_s,
             left: side,
         };
         let c = container(line).padding(pad).width(Length::Fill);

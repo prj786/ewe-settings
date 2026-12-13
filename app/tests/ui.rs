@@ -257,3 +257,21 @@ fn the_narrow_rail_shows_icons_and_widens_while_searching() {
     let mut ui = test::app(&a, &core);
     assert!(ui.has_text("Appearance › Glass"));
 }
+
+#[test]
+fn the_results_fill_the_rail_down_to_the_version() {
+    let _pin = test::dark();
+    let (tap, core) = (Tap::new(Demo::new(true)), core());
+    let mut a = app_on(&tap);
+    let _ = a.update(&core, Message::Find(FindMsg::Query("bar".into())));
+    assert!(a.find.results.len() > 12);
+    let mut ui = test::app(&a, &core);
+    // the twelfth result is on screen at 1020 × 700 (a second Fill under
+    // the results halved their height: seven showed)
+    ui.click_id(ewe_settings::find::result_id(11));
+    let msgs = ui.messages();
+    assert!(
+        msgs.iter()
+            .any(|m| matches!(m, Message::Find(FindMsg::Pick(11))))
+    );
+}

@@ -393,3 +393,20 @@ pub fn letter_avatar(radius: f32) -> Container<'static> {
         }
     })
 }
+
+/// `.ewe-input.is-disabled`: `surface-raised`, a `border-subtle` edge,
+/// `primary` corners (a row's select while it is unavailable).
+pub fn field_disabled() -> Container<'static> {
+    Container::custom(|t: &Theme| {
+        let tk = t.tokens();
+        container::Style {
+            background: Some(bg(tk.color.surface_raised)),
+            border: outline(
+                tk.color.border_subtle,
+                tk.shape.field_border_width,
+                tk.shape.primary,
+            ),
+            ..Default::default()
+        }
+    })
+}

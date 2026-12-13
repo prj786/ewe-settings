@@ -187,7 +187,9 @@ pub fn view<'a>(app: &'a Settings, compact: bool, height: f32) -> Element<'a, Me
         })
         .into()
     };
-    col = col.push(if scrolls {
+    // while searching the results fill the rail (`flex: 1 1 auto`) and the
+    // version follows them; a second Fill here split the height in half
+    col = col.push(if scrolls || searching {
         version
     } else {
         container(version)

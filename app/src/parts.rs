@@ -764,40 +764,113 @@ impl<'a> Select<'a> {
 
 impl<'a> From<Select<'a>> for Element<'a, Message> {
     fn from(sel: Select<'a>) -> Self {
-        let s = ewe::theme::tokens().size;
+        let t = ewe::theme::tokens();
+        let s = &t.size;
+        // a select in a row (`.ewe-row__trail > .ewe-select`, `font: inherit`)
+        // speaks the trail's 12/16 in the Text field's 28px box; a form's
+        // (a label above it) and the small ones are libewe's as they are
+        let in_row = sel.label.is_none() && sel.size == ControlSize::Md;
+        let m = sel.size.field();
+        let (font, line) = if in_row {
+            (s.font_s, s.line_s)
+        } else {
+            (m.font_size, m.line_height)
+        };
         let current = sel.options.iter().find(|o| o.value == sel.value).cloned();
         let label = current
             .as_ref()
             .map_or(sel.none.as_str(), |c| c.label.as_str())
             .to_string();
-        let m = sel.size.field();
-        let probe = text(label)
-            .size(m.font_size)
-            .line_height(Pixels(m.line_height))
+        let probe = text(label.clone())
+            .size(font)
+            .line_height(Pixels(line))
             .font(ewe::font::SANS)
             .wrapping(text::Wrapping::None);
-        let mut list = ewe::widget::select(sel.options, current)
-            .placeholder(sel.none)
-            .size(sel.size)
-            .width(Length::Shrink);
-        if let Some(l) = sel.label {
-            list = list.label(l);
-        }
-        if sel.dim {
-            list = list.disabled(true);
+        let inner: Element<'a, Message> = if in_row && sel.dim {
+            row_select_dim(label)
+        } else if in_row {
+            let chevron = |name: &str| ewe::iced::widget::pick_list::Icon {
+                font: ewe::font::ICONS,
+                code_point: ewe::icon::codepoint(name).unwrap_or('?'),
+                size: Some(Pixels(s.icon_md)),
+                line_height: text::LineHeight::Absolute(Pixels(s.icon_md)),
+                shaping: text::Shaping::Basic,
+            };
+            let pad_y = ((m.height - line) / 2.0).max(0.0);
+            ewe::iced::widget::pick_list(sel.options, current, another(sel.value, sel.picked))
+                .placeholder(sel.none)
+                .text_size(font)
+                .text_line_height(Pixels(line))
+                .font(ewe::font::SANS)
+                .padding(Padding {
+                    top: pad_y,
+                    bottom: pad_y,
+                    left: m.padding_x,
+                    right: m.padding_x,
+                })
+                .handle(ewe::iced::widget::pick_list::Handle::Dynamic {
+                    closed: chevron("chevron-down"),
+                    open: chevron("chevron-up"),
+                })
+                .width(Length::Fill)
+                .into()
         } else {
-            list = list.on_change(another(sel.value, sel.picked));
-        }
-        // the CSS box: `padding + text + gap + chevron + padding`, to a pixel
+            let mut list = ewe::widget::select(sel.options, current)
+                .placeholder(sel.none)
+                .size(sel.size)
+                .width(Length::Shrink);
+            if let Some(l) = sel.label {
+                list = list.label(l);
+            }
+            if sel.dim {
+                list = list.disabled(true);
+            } else {
+                list = list.on_change(another(sel.value, sel.picked));
+            }
+            list.into()
+        };
+        // the CSS box: `padding + text + gap + chevron + padding` inside its
+        // 1px border, to a pixel
         crate::grid::fit(
             probe,
-            list,
-            m.font_size + 3.0 * m.padding_x,
+            inner,
+            2.0 * m.padding_x + s.space_xs + s.icon_md + 2.0 * t.shape.border_1,
             4.0 * s.control_md,
             10.0 * s.control_md,
         )
         .into()
     }
+}
+
+/// A row's select while it is unavailable (`.ewe-input.is-disabled`):
+/// `surface-raised`, a `border-subtle` edge, the value in `text-disabled` —
+/// the chevron stays `text-secondary` (`.ewe-select > .ewe-icon:last-child`).
+fn row_select_dim<'a>(label: String) -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let m = ControlSize::Md.field();
+    container(
+        row![
+            text(label)
+                .size(s.font_s)
+                .line_height(Pixels(s.line_s))
+                .font(ewe::font::SANS)
+                .wrapping(text::Wrapping::None)
+                .width(Length::Fill)
+                .class(TextClass::Disabled),
+            icon("chevron-down")
+                .px(s.icon_md)
+                .class(TextClass::Secondary)
+        ]
+        .spacing(s.space_xs)
+        .align_y(Alignment::Center),
+    )
+    .padding(Padding::from([0.0, m.padding_x]))
+    .height(m.height)
+    .center_y(m.height)
+    .width(Length::Fill)
+    .class(style::field_disabled())
+    .into()
 }
 
 /// What picking `c` sends: nothing for the value already shown (iced's pick

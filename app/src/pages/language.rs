@@ -581,7 +581,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         }
     };
     let display = group("Display language")
-        .first(true)
+        .first(cx.shell_up)
         .desc("Apps that are already open switch after you sign out and back in.")
         .row(
             row_of("Display language")

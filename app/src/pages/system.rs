@@ -180,7 +180,9 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     } else {
         cx.version.as_str()
     };
-    let mut this = group("This computer").first(true).row(kv("ewe", version));
+    let mut this = group("This computer")
+        .first(cx.shell_up)
+        .row(kv("ewe", version));
     match &st.d {
         Some(d) => {
             let hypr = str_of(d, "hypr");
@@ -315,7 +317,9 @@ fn restart_dialog<'a>() -> Dialog<'a, Message> {
         .description(
             "The bar, the dock and the panels go away for a moment and come back. Your windows stay open.",
         )
-        .secondary_action("Cancel", m(Msg::CancelRestart))
+        // Cancel is the page's secondary button (bordered), not the card's
+        // ghost one
+        .action("Cancel", m(Msg::CancelRestart))
         .primary_action("Restart", m(Msg::Restart))
         .on_close(m(Msg::CancelRestart))
 }

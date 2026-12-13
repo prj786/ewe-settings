@@ -649,7 +649,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         Shape::Square => "square",
     };
     let mut you_group = group("You")
-        .first(true)
+        .first(cx.shell_up)
         .setting("Picture and name", you(st, cx))
         .row(
             row_of("Picture shape")

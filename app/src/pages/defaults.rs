@@ -228,7 +228,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
 
 pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let mut g = group("Open with")
-        .first(true)
+        .first(cx.shell_up)
         .desc("Every app follows these, and so do links you open from a terminal.");
     for (c, label) in APP_CATS.iter().zip(LABELS.iter()) {
         let label = label.as_str();

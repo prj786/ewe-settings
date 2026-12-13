@@ -10,6 +10,8 @@
 //! polkit-checked daemon, never in the demo. The shots' clock is pinned
 //! (`intl::now(cx.demo)`).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use ewe::prelude::*;
@@ -31,6 +33,9 @@ pub struct Region {
     pub generated: bool,
 }
 
+/// The examples written at one minute, by (code, short).
+type Examples = (Option<Moment>, HashMap<(String, bool), String>);
+
 #[derive(Default)]
 pub struct State {
     /// `time_info`: `{ timezone, auto, ntp, ntpSynced }`.
@@ -50,6 +55,9 @@ pub struct State {
     /// The newest `time_info` / `formats_info` read.
     info_seq: u64,
     fmt_seq: u64,
+    /// The regions' examples at the minute they were written for (a view
+    /// runs on every redraw; ICU's formatters are built once a minute).
+    examples: RefCell<Examples>,
 }
 
 #[derive(Debug, Clone)]
@@ -110,6 +118,19 @@ fn flag(v: Option<&Value>, k: &str, d: bool) -> bool {
 }
 
 impl State {
+    /// `example(code, now, short)`, remembered for the minute.
+    fn example(&self, code: &str, now: Moment, short: bool, default: &str) -> String {
+        let mut memo = self.examples.borrow_mut();
+        let minute = Moment { second: 0, ..now };
+        if memo.0 != Some(minute) {
+            *memo = (Some(minute), HashMap::new());
+        }
+        memo.1
+            .entry((code.to_string(), short))
+            .or_insert_with(|| intl::example(code, minute, short, default))
+            .clone()
+    }
+
     fn auto(&self) -> bool {
         flag(self.info.as_ref(), "auto", true)
     }
@@ -179,7 +200,7 @@ impl State {
                 trail: if lang.is_empty() {
                     String::new()
                 } else {
-                    intl::example(lang, now, true, default)
+                    self.example(lang, now, true, default)
                 },
                 selected: self.fmt.is_some() && formats.is_empty(),
             });
@@ -198,7 +219,7 @@ impl State {
             out.push(Pick {
                 id: c.code.clone(),
                 title: c.label.clone(),
-                trail: intl::example(&c.code, now, true, default),
+                trail: self.example(&c.code, now, true, default),
                 selected: self.fmt.is_some() && formats == c.code,
             });
         }
@@ -443,7 +464,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let ntp = flag(info, "ntp", true);
     let synced = flag(info, "ntpSynced", false);
     let clock = group("Clock")
-        .first(true)
+        .first(cx.shell_up)
         .row(kv(
             "Date and time",
             format!(
@@ -536,7 +557,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         );
     let code = st.fmt_code();
     if !code.is_empty() {
-        fmts = fmts.row(kv("Example", intl::example(&code, now, false, &default)));
+        fmts = fmts.row(kv("Example", st.example(&code, now, false, &default)));
         let week = intl::week_start(&code);
         if !week.is_empty() {
             fmts = fmts.row(kv("Calendar", week));

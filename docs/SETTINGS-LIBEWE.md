@@ -77,18 +77,304 @@ scripts/             mock-shot(s) (0.27.1's reference shots from dev-mock.html),
 | 3 | merge (`int/settings-phase2`): every page in one app, parity shots of every scene in both themes beside 0.27.1, flows across pages, measurements, a read-only review (Fable) and its fixes, the switch checklist | lead + agents |
 | 4 | the switch: src-tauri and the Svelte page removed (tag `tauri-final`), `app/` built as `ewe-settings`, PKGBUILD (cargo, no npm/webkit2gtk), release — **only when the owner says** | lead |
 
-## The contract inventory
+## The contract inventory (who calls Settings, what it reads, writes and runs)
 
-(phase 0 — the ref agent fills this in: every caller of `ewe-settings`, every file read/written,
-every program run, every `qs ipc` verb, every flag — in Komble's table format.)
+Checked 2026-12-13 (phase 0) against `v0.27.1-beta` (`src/`, `src-tauri/src/`) and with `git grep`
+on HEAD of ewe (`92ffdeb`, 0.56), ewe-apps, ewe-sync, ewe-companion, ewe-mobile, ewe-os, ewe-safe,
+eep, ewe-repo, ewe-browser, ewe-web, ewe-mail, ewe-cast, libewe, every `ewe-plugin-*`, the site and
+Komble (`.wt/ref-komble`, `e0832ed`). Line numbers are those files at those commits.
+
+**The binary and the window**
+
+| contract | who relies on it | the libewe app |
+|---|---|---|
+| `/usr/bin/ewe-settings` (package `ewe-settings`; PKGBUILD: `provides`/`conflicts`/`replaces` `hypr-shell-settings`, the `/usr/bin/hypr-settings` symlink, hicolor PNG icons + `ewe-settings.svg`, depends `webkit2gtk-4.1 gtk3 quickshell`) | the shell: `Globals.qml:97/473-479` probes `command -v ewe-settings` then `hypr-settings` once at start (`settingsAppInstalled`; absent → the in-shell `Settings.qml` fallback); `warmup.sh:43` pre-reads `/usr/bin/ewe-settings`; ewe `PKGBUILD:46` depends; `phases/20-packages.sh:146-150` removes `hypr-shell-settings`, installs `ewe-settings` from the release; ewe-repo `publish.yml:14,110,121` downloads the release asset; Komble `first_party.rs:38-41` (`pacman -Q ewe-settings`, installs the GitHub release with `pacman -U`); ewe-companion `context.rs:88` (installed?) | binary `ewe-settings-next` → `ewe-settings` at the switch; keep the `hypr-settings` symlink and `provides/replaces` |
+| **window title `ewe Settings`** | `hyprland.lua:808-814`: the ONLY window rule is `match = { title = "^ewe [Ss]ettings$" }` → `float, center, size = {880, 620}`. Nothing matches the class. **The live window is 880×620 floating, not 1020×700** (the Tauri default only shows outside ewe) | the window title must be exactly `ewe Settings` (also while `ewe-settings-next`, or the rule misses and it tiles) |
+| Wayland app id = `StartupWMClass` = `ewe-settings` | `Shell.qml:162-168` / `Globals.qml:150-154` `focusWindowByClass("ewe-settings")` (and `hypr-settings`), `markLaunch` → `workspaces.lua:244/261` `launch_matches(win.class…)`; ewe-companion `windows.rs:151` names the class "ewe Settings" | `App::ID = "ewe-settings"` at the switch |
+| desktop entry `ewe-settings.desktop`: `Name=ewe Settings`, `Exec=ewe-settings`, `Icon=ewe-settings`, `Categories=Settings;DesktopSettings;`, `Keywords=…`, `StartupWMClass=ewe-settings` (packaging/) | the launcher (the shell's synthetic "ewe Settings" result, `Launcher.qml:242-248`, only appears when the entry is absent) | unchanged file |
+| one instance; a second launch is handed to the first (`tauri-plugin-single-instance`, D-Bus): it shows, unminimizes and focuses the window, and a `--page` on it is emitted as the `open-page` event (`lib.rs:46-57`; until 0.23.1 the page was dropped) | `Shell.openSettings(page)` always execs `ewe-settings --page <id>` even when a window exists (it focuses first) and relies on the hand-off; the companion and the browser exec it blindly | libewe's single instance (`App::activate`) with the argv; the running app goes to the page (and closes Find a setting, clears a pending reveal — `App.svelte:173-178`) |
+| no window decorations; the page draws its own header; no min size (420×480 until 0.26.1: a tiled window smaller than its minimum drew squeezed with the pointer off) | Hyprland tiles/floats it to any size | no min size; the narrow tiers below |
+| no tray, no autostart, quits when the window closes | — | same |
+| panics go to the journal: `journalctl -t ewe-settings -p crit` (`crash.rs`, native journal datagram) | the owner's debugging (`ewe-diag`) | keep (libewe/app side) |
+| `--version` | nobody (the Tauri build has none) | new: libewe prints `{"ok":true,"name","product","version","toolkit"}` (house rule 5) |
+| the footer shows **ewe's** version, not the app's: `$EWE_REPO`/`$HYPR_SHELL_REPO`/`~/.local/share/ewe`/`~/hypr-shell` `VERSION`, else `qs ipc call settings version`, else `unknown` (`shell.rs:56-79`) | README "Version" | same lookup |
+
+**Launch flags** (public API, house rule 4; `lib.rs:15-27` parses both spellings, the first `--page` wins, an empty one is none; the page ignores an id `pages.js` does not know)
+
+| flag | page | callers |
+|---|---|---|
+| `ewe-settings` | Appearance (`pane` store default) | `Globals.openSettings()`: Quick settings gear (`QuickSettings.qml:1141`), Agenda "Open ewe Settings" (`:1988`), `openAccount` without ewe-sync (`:256`), the `ewe:settings` global shortcut (`IpcHub.qml:28-35`, Super+comma at `hyprland.lua:500`), `qs ipc call settings toggle/show/pane/pickWallpaper` (`IpcHub.qml:41-75`, all just `openSettings()` when the app is installed), ewe-plugin-example `Widget.qml:29`, the companion's "open settings" action |
+| `--page wallpaper` | Wallpaper | desktop menu "Change wallpaper…" (`DesktopWidgets.qml:130`) |
+| `--page displays` | Displays | desktop menu "Display settings" (`DesktopWidgets.qml:131`) |
+| `--page network` | Network | Quick settings "Network settings" (`QuickSettings.qml:1811`) |
+| `--page bluetooth` | Bluetooth | Quick settings "Bluetooth settings" (`:1896`) |
+| `--page sound` | **none** — not a page id; Settings stays where it is | Quick settings "Sound settings" (`QuickSettings.qml:1501`): a dead link in ewe today (no Sound page exists) |
+| `--page=language` (the `=` form) | Language | ewe-browser `spelling.ts:211` (`spawnDetached('ewe-settings', ['--page=language'])`) |
+| `--page <any of the 19 ids>` | that page | ewe-companion → `shell_do("open", {what:"settings", page})` → `ewe.companion/Service.qml:204` → `Shell.openSettings(page)`; its validator `commands.rs:495-515` holds the 19 ids (`SETTINGS_PAGES`, mirrors `pages.js`; `scripts/coverage.py` reads `pages.js` from the sibling repo); `intent.rs:1083` maps "language" to `time`, `desktop.rs:776/823` use `input` |
+
+The 19 page ids (nav order, Ctrl+1…9 = the first nine): `appearance wallpaper animations accessibility`
+· `layout windowrules displays startup shortcuts` · `network bluetooth input power saver` ·
+`defaults time language user system` (groups Look, Desktop, Devices, System). The ids are API (the
+companion and docs name them; `docs/PLUGINS.md:306`, the site's plugin API page document
+`ewe-settings --page <name>`): keep them, even where the label changed.
+
+**Files on disk** (paths under `~/.config` unless absolute; "via ewe-conf" = `ewe-conf set --no-hooks
+<key> <json>`, which regenerates the file — Settings never writes it then)
+
+| file | Settings | others |
+|---|---|---|
+| `ewe/ewe.conf` | written only via `ewe-conf set --no-hooks` (`set_conf`, key charset `[A-Za-z0-9._]`) and `ewe-conf absorb --no-hooks user-theme <json>`; read via `ewe-conf get` (language) and `ewe-theme show` | ewe-conf is the one writer (rule 1); it syncs (auto-push) |
+| `quickshell/user-theme.json` | `read_prefs` reads it (missing = `{}`); `write_prefs` merges the patch into it and persists through `ewe-conf absorb --no-hooks user-theme` (fallback without ewe-conf: atomic `json.tmp` + rename, pretty JSON + `\n`), then `qs ipc call settings reload` + `google syncSoon` | the shell writes it too (`Settings.qml:294`, same absorb); keys Settings writes: `accent tintBorders eventSounds animationSpeed tilingEnabled barLayout barEnabled barCollapse barShow{…} lidDockedSuspend gameLevel gameAuto gameCloseApps lowPowerEnabled saver{enabled,min,style,lock,lockAfterMin} avatarShape cursorSize cursorColor colorScheme windowTransparency`; reads also `workspacesMode` |
+| `quickshell/theme-tokens.json` | not read by the Tauri app (it runs `ewe-theme show`, see Programs) | the libewe runtime reads it and follows it live (Komble's way); same generator |
+| `quickshell/animations.json` | read (Animations); written via ewe-conf `desktop.animations.detail` (pretty JSON + `\n`, the whole state) | ewe-conf regenerates `hypr/generated/animations.lua` (its `ANIM_CURVES`, `bin/ewe-conf:826-912`, "keep in lockstep" with hypr.js); the shell reads the json (`Globals.qml:802`) |
+| `quickshell/display-profiles.json` | read; written via ewe-conf `desktop.displays` (`{version:1,lastKey,profiles}`) | the shell's `HyprMon.qml:300` writes the same key |
+| `quickshell/window-rules.json` | read; written via ewe-conf `desktop.window_rules` (the `rules` array plucked), then `hyprctl reload` | ewe-conf regenerates `hypr/generated/windowrules.lua` |
+| `quickshell/startup-apps.json` | read; written via ewe-conf `apps.startup` (the `apps` array plucked) | the shell (`Settings.qml:83`) |
+| `quickshell/input-devices.json` | read FIRST on Keyboard and mouse (every input write sends `devices` along; sending it unread wiped the overrides, 2026-09-20) | ewe-conf writes it from `desktop.input` (with `hypr/generated/input.lua`) |
+| `quickshell/pinned-apps.json`, `quickshell/places.json` | routed (`apps.pinned`, `apps.places`) but 0.27.1's page never writes them | the dock, Places |
+| `hypr/generated/wallpapers.conf` | read (parse: `mode= mute= backend= <output|*>=<path>`); "written" as text but the back end parses it into `{mode, mute, backend?, default, outputs{}}` and sends `ewe-conf set desktop.wallpapers` | ewe-conf writes the file; the shell (`Settings.qml:1096`) |
+| `hypr/generated/user.lua` | never written directly: `ewe-conf set desktop.layout {gaps_in,gaps_out,border_size,rounding,mode,column_width}` + the prefs keys feed ewe-conf's generator | the shell (via ewe-conf) |
+| **`hypr/generated/monitors.lua`** | **written directly** (atomic: `<name>.hs-tmp` + rename, content + `\n`), `hypr.js monitorsLuaText` — see "byte-identical" below | the shell's `HyprMon.qml:304-331` writes the same file |
+| **`hypr/generated/hypridle.conf`** | **written directly** (same atomic write), `hypr.js hypridleConfText(saver, false)` (always the AC timeline), then `pkill -x hypridle; sleep 0.6; setsid hypridle -c …` | the shell's `Settings.qml:336-375` writes it (and the battery timeline on AC changes) |
+| `hypr/generated/kb-per-window.disabled` | created (off) / removed (on) by `per_window_kb` | the shell (`Settings.qml:840`) |
+| `hypr/SHORTCUTS.md` | read (Keyboard shortcuts: `## ` headings, `\| keys \| what \|` rows; a row naming `ewe.<plugin>` only while that plugin is on) | shipped by ewe |
+| read/write allow-list | `read_config`: `hypr/SHORTCUTS.md`, `hypr/generated/*`, `quickshell/*.json`; `write_config`/`remove_config`: `hypr/generated/*`, `quickshell/*.json`; no `..`, no absolute path | keep the allow-list in settings-core |
+| `~/.face` | Change picture…: the image centre-cropped to 512² PNG (in the page, a canvas), via `~/.cache/ewe-avatar.png`, copied to `~/.face`, then AccountsService `SetIconFile` (busctl); "Use account picture" does the same from the cloud avatar | the lock screen, the greeter, ewe-sync's bundle |
+| `ewe/oauth-client.json` | read only (Google card: exists / valid desktop-app client) | ewe-sync |
+| `~/.ssh/config` | read (`Host` names → SSH hosts on Network) | — |
+| `/sys/class/power_supply/*/{capacity,status,charge_control_end_threshold,energy_full,…,cycle_count}` | read; **writes `charge_control_end_threshold` directly** (20–100; writable only with ewe's udev rule) | — |
+| `/sys/class/drm/card*-*/vrr_capable` | read (VRR capable per connector) | — |
+| `/usr/share/X11/xkb/rules/base.lst` | read (layouts + variants) | — |
+| `/usr/share/hunspell`, `/usr/share/myspell[/dicts]`, `/usr/share/i18n/SUPPORTED`, `/etc/locale.conf`, `/usr/share/zoneinfo/*`, `/etc/ewe/manual-timezone`, `/etc/ewe/no-auto-timezone`, `/etc/hostname`, `/usr/share/applications` + `~/.local/share/applications` (+ `XDG_DATA_DIRS`) desktop entries | read | — |
+| WebKit localStorage `~/.local/share/io.github.prj786.ewe.settings/localstorage/tauri_localhost_0.localstorage`: `ewe-settings.lastGlass` (the opacity Glass returns to; this machine only) | read/write | the native app needs its own small state file (or reads this once) |
+
+**Programs it runs** (argv, never a shell, except the few `sh -c` noted; `run_out` sets `LANG=C LC_ALL=C`
+and **returns stdout + stderr concatenated** — so a failing `hostnamectl hostname` shows its error text
+as the computer's name; don't port that quirk blindly). `ewe-conf`, `ewe-theme`, `ewe-plugin`, `ewe-bt`,
+`ewe-ime`, `ewe-game` are found by `ewe_tool`: `~/.config/quickshell/../../bin/<name>` (the deployed
+payload's `bin/`) first, then `/usr/bin/<name>` — never `$PATH`; `ewe-theme`, `ewe-bt`, `ewe-ime` are
+run as `python3 <tool>`.
+
+| program | for |
+|---|---|
+| `ewe-conf set --no-hooks <key> <json>` | every persisted setting (above); after it: `qs ipc call settings reload`, then `hyprctl reload` unless the key starts with `desktop.input` or `desktop.language`, then `google syncSoon`. Keys used: `desktop.theme.{corner,density,stroke,bar_opacity,app_blur,window_transparency}`, `desktop.accessibility.{increase_contrast,reduce_transparency,text_scale,reduce_motion}`, `desktop.bar.icon_size`, `desktop.layout`, `desktop.workspaces.mode`, `desktop.input`, `desktop.language.{spellcheck,check_spelling}`, plus the routed files' keys |
+| `ewe-conf absorb --no-hooks user-theme <json>` / `ewe-conf get <key>` | prefs / reading `[desktop.language]` |
+| `ewe-theme show ewe` | the live look (css vars, motion, variant, `input`, `accessibility`, `accent_presets`): at start, on window focus, and whenever the theme key of the prefs (accent, corner, density, stroke, neutralTint) changes; only the newest answer lands (a sequence number) |
+| `ewe-theme scheme list \| show <slug> \| apply \| import <path\|url> [--name] [--flavour] \| duplicate \| remove \| export \| set accent <hex> \| from-wallpaper --apply [--light]` | Appearance; only the writing verbs (`apply import duplicate remove set from-wallpaper`) poke `google syncSoon` |
+| `hyprctl monitors all -j`, `devices -j`, `getoption …`, `--batch "getoption …; …"` (getoption only), `eval '<hl.… one line>'` (one call per statement; any reply not starting `ok` is the error), `reload`, `dispatch 'hl.dsp.dpms("on")'` | Displays, Layout, Input, Animations (live apply) |
+| `~/.config/hypr/scripts/wallpaper.sh --backend` / `--reapply` (`sh -c`) | Wallpaper (`img=<x> video=<y>`; `error:`/`note:` lines go to the banner / the toast) |
+| `~/.config/quickshell/scripts/colorscheme.sh <dark\|light> <hex>` (`sh -c`, backgrounded) | accent changes and the cursor (size/colour): GTK/Qt/icons/cursor in one pass. **Never run it on the dev box** (test with a stub) |
+| `pkill -x hypridle; sleep 0.6; setsid hypridle -c …` (`sh -c`) | Screensaver |
+| `pgrep/pkill -f "[k]b-per-window.py"`, `setsid python3 ~/.config/hypr/scripts/kb-per-window.py` (`sh -c`) | Remember the layout for each window (status / on / off / restart after a layout change) |
+| `systemctl --user restart ewe.service`; `systemctl --user show -p MainPID --value ewe.service` (then `hypr-shell.service`) + `/proc` to find the qs child | Restart the shell; targeting `qs ipc --pid` |
+| `nmcli` (status, device, radio, connection show/up/modify/delete/import, device reapply, networking connectivity), `ip -4 -o addr show scope global` | Network |
+| `hostnamectl hostname` / `set-hostname` (polkit may prompt) | Network → This computer |
+| `ewe-bt status \| power <on> \| discoverable <on> \| scan <secs> \| pair \| connect \| disconnect \| trust \| forget <addr>` | Bluetooth (the pairing dialog is the shell's BtAgent, not Settings') |
+| `timedatectl show \| list-timezones \| set-timezone \| set-ntp`; `pkexec sh -c "mkdir -p /etc/ewe && touch /etc/ewe/manual-timezone"` / auto on: `pkexec sh -c "rm -f /etc/ewe/manual-timezone /run/ewe-auto-timezone.stamp; … 60-ewe-auto-timezone settings up"` | Time and place |
+| `localectl status \| list-locales`; `pkexec sh -c <locale-gen + localectl set-locale …>` (LANG and the five LC_ formats always named together) | Language, Formats |
+| `pacman -Sp/-Q` (probe), `pkexec pacman -S --needed --noconfirm -- <pkgs>` (allow-list: `hunspell-*`, `firefox-i18n-*`, `thunderbird-i18n-*`, `libreoffice-fresh-*`/`-still-*`, `fcitx5*`) | dictionaries, language packs, input methods |
+| `ewe-ime status \| catalog \| sizes \| add \| remove \| enable \| disable \| apply \| configure` | Typing in other languages |
+| `powerprofilesctl get \| list \| set`, `brightnessctl -m -d '*::kbd_backlight' info` / `s <n>` | Power |
+| `ewe-game status \| on \| off` | Power → Gaming |
+| `xdg-mime query default` / `default`, `gio mime`, `xdg-settings set default-web-browser` | Default apps |
+| `busctl call org.freedesktop.Accounts /org/freedesktop/Accounts/User<uid> … SetIconFile s` / `SetRealName s`; `id -u`, `getent passwd`, `uname -n`, `uptime -p` | User |
+| `sh -c` diagnostics: `systemctl --user is-active graphical-session.target xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk`, `ewe-portal status`, `xdg-settings get default-web-browser`, `lspci -k` (driver in use), `free -b`, `df -B1 /`, `uname -r`, `hyprctl version`, `command -v hypridle` | About this computer, Screensaver (hypridle present?) |
+| `ewe-plugin list --json` (cached 5 s, 15 s timeout; missing/old = "legacy": every plugin counts as installed) | Layout (Dock row), Network (VPN plugin line), Screensaver (Insomnia), Keyboard shortcuts (plugin rows), About (on right now); re-read on window focus |
+| `/usr/bin/komble --addons` / `--options=<plugin id>` / `--search=<package>` (detached; `false` = Komble missing → a banner) | Open Komble, Dock settings, dictionaries only the AUR has |
+| `/usr/bin/ewe-sync` (detached, no args) | Open ewe Sync, Sign in…, Resolve in ewe Sync |
+| `curl -fsSL --max-time 20` | `avatar_from_url` — exported, **unused** by 0.27.1's page (so are `net_connectivity` and `setColorScheme`) |
+
+**`qs ipc` calls** (all through `qs_call`: `qs ipc [--pid <qs>] call …`, 3 s timeout, a failed `--pid`
+call retried once without it; never fatal)
+
+| verb | when |
+|---|---|
+| `settings ping` | is the shell up? At start, on window focus, every 10 s while it is down or missed; two misses in a row before "The shell isn't running" (one restart gap is not down; a first miss is re-asked after 1.5 s) |
+| `settings reload` | after every prefs write and every `ewe-conf set`, after Displays/Animations commits (`poke_shell`) |
+| `settings version` | the footer's fallback |
+| `google syncSoon` | after every write (fire-and-forget; the shell debounces and pushes the bundle) |
+| `cloud status`, `google status` | User (every 2 s while signed out / busy / syncing, else every 14 s) |
+| `saver show` | Screensaver → Preview |
+| allow-listed but unused by the page | `cloud signIn … setAutoSync`, `google signIn … logOut`, `mail refresh/fetch/setNotify/status` (a missing `mail` target answers "") |
+
+The generated `hypridle.conf` itself calls `qs ipc call saver dim|undim|show|hide` and `lock lock`;
+the shell's `IpcHub` `settings` target (`reload ping version toggle show hide pane pickWallpaper`) is
+what Settings depends on (public API both ways).
+
+**Privilege**: no helper, no setuid, no polkit policy of its own. System changes go through `pkexec`
+(one prompt each: time-zone latch, locale/formats, package installs), polkit-checked daemons
+(`timedatectl`, `hostnamectl`, NetworkManager, AccountsService over busctl, bluez through ewe-bt),
+and one sysfs write (charge limit). The back end checks every value first (time zones against
+`/usr/share/zoneinfo`, locales against `SUPPORTED`, package families, nmcli keys/values, BT addresses,
+desktop ids, MIME types, plugin ids, scheme verbs). The Tauri asset scope (`$HOME/**`,
+`$HOME/.local/share/ewe/**`, `$HOME/.face`, `~/.cache/ewe-avatar.png`, `/usr/share/ewe/**`) only
+exists for thumbnails and pictures — natively the app reads the files itself.
+
+**Notifications**: none (no `notify-send`, no org.freedesktop.Notifications). Confirmations are the
+in-window toast; failures the in-window error banner.
+
+**Dialogs that are not the page's**: file choosers (`@tauri-apps/plugin-dialog` → GTK/portal):
+Import scheme (`yaml yml toml json`), Wallpaper Choose file… (`jpg jpeg png webp gif mp4 webm mkv mov
+m4v`), Add a VPN (`ovpn conf` / `conf`), Change picture… (`jpg jpeg png webp`); the accent's
+Custom… is the system colour chooser (`<input type=color>`); Copy as YAML writes the clipboard. The
+native app needs a portal file chooser and a colour picker (libewe or app-side) — or a decision.
+
+**Behaviour of the page** (not look — what the Rust `update` must do)
+
+- *Keys* (`App.svelte:66-150`, on the window, also while a field has focus): Ctrl+1…Ctrl+9 open the
+  first nine pages (and clear a pending reveal); Ctrl+F (Shift allowed, Alt not) opens Find a setting
+  (the narrow rail widens), focuses and selects its text; Up/Down on a rail item walk all 19 pages
+  across the groups, wrapping, focus following, the page opening at once. In the find field: Down →
+  the first result; Enter → open the first result; Esc with text → clears it (the field's own, it
+  stops there); Esc when empty → closes the search and focuses the current page's rail item. In the
+  results: Up/Down move (Up from the first → the field), Esc → the field. Segmented controls, the
+  scheme cards, the accent swatches and pick lists: arrow keys move AND pick (scheme cards apply).
+- *Find a setting* (`search.js`): a hand-written index (19 pages + ~150 rows: page, label, group,
+  synonyms), `npm run check` (`scripts/check-search.mjs`) holds every label to its page file — the
+  port needs the same test. Every query word must prefix a word of the entry, or the compact label
+  start with the joined query; scores: exact label 100, label prefix 90, all words in the label 70,
+  else 30, +15 for a page; ties by index order; 40 results. Results replace the groups while there
+  is a query; each shows its label and "Page › Group" (pages: their group); the opened one is marked
+  like the current page; "Nothing matches “…”. Try another word, like “dark” or “wifi”."; a polite
+  live region says how many. Opening a result: its page opens, then *reveal* looks for the row
+  (`[data-section] [data-setting]`) up to 4 s (40 × 100 ms; a row that names its whole group falls
+  back to the group after 300 ms, others after 1.5 s), scrolls it to the centre (smooth unless reduce
+  motion), marks it `is-found` (accent-subtle background) for **2.4 s** and focuses its control; it
+  stops the moment another result is opened or the page is left (0.27.1's fix: a stale reveal
+  scrolled the next page to the top). Without a row: the page scrolls to the top.
+- *Narrow tiers*: below **720 px** of window width the rail is icons only (brand mark, a search
+  button "Find a setting (Ctrl+F)", the page icons; headings, labels, the version hidden) and opens
+  back up to full width while searching; below **480 px** the page header and groups drop to the
+  smaller side padding; the page's header action wraps under the title when it would squeeze it.
+- *Writes*: sliders write on release only (the knob shows the drag live, then holds the released
+  value until the store comes back, giving up after 6 s); toggles/segments/selects write at once;
+  nothing is written by viewing a page (dev-mock's `?calls` asserts it). Layout gaps/border/rounding,
+  input and animations apply live first (`hyprctl eval`) then persist; a window rule or the tiling
+  switch needs `hyprctl reload`; theme changes re-read `ewe-theme show`. Layout never writes before
+  it has read the live gaps (else stale defaults reset them).
+- *Displays*: risky changes (mode, scale, rotation, mirror, on/off, a drag) apply live, then the
+  dialog "Keep these display settings?" counts **10 s** down (1 s ticks); Keep re-queries and saves
+  what is actually live; Revert, Esc or the timer re-apply the previous specs (clicks outside are
+  ignored). VRR and 10-bit apply, wait 700 ms, verify and withdraw with an error if the display
+  refused. Never turns every output off; a nested/virtual session (`WAYLAND-*`/`HEADLESS-*`) never
+  persists. Reset displays = dpms on + the saved profile + wallpaper reapply. The arrangement canvas:
+  drag with a 12 px threshold, the frame frozen during a drag, dropped edge-to-edge on the nearest
+  neighbour (overlap ≥ min(120, sizes), 80 px magnet), normalised to 0,0. Scales offered are only
+  those Hyprland keeps (the 1/120 grid that divides both dimensions).
+- *Polling*: Network every 8 s, Bluetooth every 3 s (+ 30 s scan window, 4 s when someone else
+  scans), User every 2 s / 14 s, the clock every 5 s, the shell probe above; addons and the theme on
+  window focus.
+- *Toasts*: one at a time (a new one replaces it), bottom centre, 5 s or 8 s with an action, the 2 px
+  accent timer pauses while hovered or focused, Esc closes, `**name**` in weight 600, tones
+  info/success/warning/danger. *Error banner*: one danger Inline alert at the top of the pane,
+  dismissable, single line with the full text as its tooltip.
+- *Two-step buttons*: Forget (a connection) arms for 4 s; Remove (a scheme) asks in a danger dialog;
+  Restart the shell asks first.
+
+**Byte-identical generators** (`hypr.js`, "ported line-for-line from the shell's Settings.qml +
+HyprMon.qml so both writers emit byte-identical files")
+
+- What 0.27.1 actually writes itself: `monitors.lua` (`monitorsLuaText` + `luaArgs`) and
+  `hypridle.conf` (`hypridleConfText`), each with the back end's trailing `\n`; and the live
+  statements it sends to `hyprctl eval`: `hl.monitor(luaArgs)`, `inputLua`, `deviceLua`,
+  `animationsLuaLines` (+ `animCurveLua`, `animLeafLua`), `animLuaLines`, the gaps/layout/border
+  `hl.config` lines in `overrides.js`. `wallpapersConfText`, `animationsLuaText`, `windowRulesLuaText`
+  and `tilingLua` produce text that is NOT written any more (ewe-conf generates those files from the
+  JSON) — `wallpapersConfText` is still parsed back by the back end, so its format is the interface.
+- **Drift found in phase 0**: the shell's `HyprMon.qml luaArgs` changed on 2026-12-05 (ewe `89da8ea`,
+  "the panel comes back after a docked lid-open"): it now always writes `disabled = false`,
+  `transform = N` and `mirror = ""` (comment: `"" clears a mirror (verified in the nest, Hyprland
+  0.57)`), while `hypr.js luaArgs` omits `transform` when 0 and `mirror` when empty and never writes
+  `disabled = false`. So today Settings and the shell write **different** `monitors.lua` for the same
+  profiles (each write churns the file), and Settings' live `hl.monitor(…)` for "Mirror: Off" may not
+  clear a mirror. `hypridleConfText` still matches `Settings.qml`. The plan's rule (Rust ≡ hypr.js,
+  parity-tested with node) reproduces 0.27.1 exactly; whether the port should instead follow the
+  shell's newer `luaArgs` is a lead/owner decision (it would change a file the shell also writes —
+  arguably a fix, but not "the design does not change").
+- ewe-conf (`bin/ewe-conf:826-1136`) and libewe's `crates/ewe-conf/src/generate.rs:52,202` carry
+  their own copies of the animation curves/defaults "in lockstep" with hypr.js; `Settings.qml:204`
+  and `hyprland.lua:357` mirror `ANIM_BASE`.
+
+**Dead code in 0.27.1** (not to port): `src/lib/persist.js` (imports stores that do not exist),
+`KeyringNotes.svelte` (imported nowhere), the `avatar_from_url`, `net_connectivity` commands and
+`setColorScheme`; `pointer.rs` is a WebKit hover workaround (no native equivalent needed).
 
 ## Shots (the recipe)
 
-(phase 0/1.)
+```sh
+S=<scratch folder>      # ref/ new/ side/ theme-dark/ theme-light/ (XDG_CONFIG_HOMEs) perf-home/
+npm ci                  # Vite + the page, for the dev mock (node_modules stays in the worktree)
+# the old page (ewe Settings 0.27.1) from the dev mock in WebKitGTK, headless, both themes
+# (~400 shots, ~30 min: one cage per theme, side by side). .dev-mock/ is made on the first run
+# from the ewe checkout beside this repo (EWE_DIR=… names another): ewe-theme's replies for Ewe
+# Dark/Light (+ every accessibility mode on), Geist, the shipped wallpapers, SHORTCUTS.md.
+scripts/mock-shots.sh $S/ref
+MOCK_SCENES="network-details displays-revert" scripts/mock-shots.sh $S/ref   # only those
+scripts/mock-shots.sh --list > /dev/null      # the scene table (scripts/scenes.md is it)
+# the theme dirs for the libewe app and measure.sh
+for v in dark light; do mkdir -p $S/theme-$v/quickshell
+  ../ewe/bin/ewe-theme build --conf /nonexistent --scheme ewe-$v \
+    --json $S/theme-$v/quickshell/theme-tokens.json --css /dev/null; done
+# the app: every --shot scene in both themes into $S/new/<scene>-<theme>.png (phase 1's shots.sh)
+python3 -I scripts/side.py $S       # $S/side/<scene>-<theme>.png: old | new, and the diff below
+# speed and memory, back to back (headless cage, throwaway home, every system tool refused)
+PERF_PAGES=all scripts/measure.sh /usr/bin/ewe-settings $S/theme-dark
+PERF_PAGES=all scripts/measure.sh target/release/ewe-settings-next $S/theme-dark
+```
+
+**The scenes** are `scripts/scenes.md` (generated by `scripts/mock-shots.sh --list`; the scene
+definitions, their mock data and their checks live in `mock-shots.sh`): 128 scenes at 1020×700
+(the 19 pages as they open + 109 states) + 69 size variants = **197 scenes, 394 shots**. Names: `<page-id>` is the page as it opens,
+`<page-id>-<state>` a state (kebab-case), `<scene>-w<width>` the same scene in a narrower window
+(700 and 560 for every page: the icon rail; 460 for four pages: the small side padding; 880×620
+for every page: the live size `hyprland.lua` gives the window). Files `<scene>-<theme>.png`
+(`-dark`, `-light`). The libewe app's `--shot=<scene>` must set up the same state from the same
+data — every scene's description in `scenes.md` says what is on screen, and `mock-shots.sh` says
+exactly which mock answers it changed (`__shot.mock` / `wrap`) and what it clicked.
+
+**How a shot is taken** (`scripts/mock-shot.py`, Komble's shooter): a GTK 3 window with one
+WebKitGTK 4.1 view inside a headless `cage` (pixman, 1280×720 output, its own session bus, a
+throwaway HOME and runtime dir, `env -i`: no `HYPRLAND_INSTANCE_SIGNATURE`, nothing reaches the
+desktop); the view sits at the output's top left at the scene's size and the grab is cropped to it.
+`dev-mock.html?still&scheme=ewe-<theme>&<query>` (`still` turns CSS transitions and animations off,
+which also holds every toast: its timer is a CSS animation). The clock is pinned to
+**2026-12-13 10:30 Asia/Tbilisi** (a user script replaces `Date`, `TZ=Asia/Tbilisi`,
+`LANG=en_US.UTF-8`) so the Time page and "last synced" are the same every run — the app's demo
+clock must say the same. A shot waits for the fonts (Geist, Geist Mono, Lucide), runs the scene's
+steps 0.6 s apart (awaiting promises), checks the scene's `expect`, waits for images, then for 2 s
+without a changed pixel (≤ 12 s). Timers that would end a state are frozen per scene
+(`__shot.freeze(ms)`: the 10 s display countdown at 10, the 2.4 s find flash, the 4 s armed
+Forget). A failed check retries the shot once in a fresh session; the run fails if it still fails.
+
+**The data**: `dev-mock.html`'s answers (two displays eDP-1 2880×1800@2 "BOE NE160QDM" + DP-1
+2560×1440 "Dell U2724D"; Wi-Fi `office` (connected), `Cafe Guest` (open), `ნინოს ქსელი` (WPA3);
+VPN `Work`; SSH host `build-box`; BT WH-1000XM5 (connected, 80 %), MX Keys, Pixel 9 (nearby);
+user Nino Beridze / `mock@ewe`, Nextcloud `nino@cloud.example.org`, 60 MB of 8 GB; battery 84 %,
+limit 80 %, keyboard light 1/3, balanced; Asia/Tbilisi; en_US + formats en_GB; ewe `0.21.2-beta`
+in the footer; plugins clipboard, sysmon, insomnia), plus per-scene changes in `mock-shots.sh`
+(e.g. `wallpaper`: the six shipped wallpapers with `ewe-flock.jpg` in use; `windowrules`: three
+rules; `startup`: Helium on, kitty off; `input-layouts`: `us,ge` / `,ergonomic`). Thumbnails and
+pictures come from `.dev-mock/walls/` (`convertFileSrc` mocked).
+
+**Not shot** (and why): the system file choosers (Import scheme, Choose file…, a VPN's Choose…,
+Change picture…) and the colour chooser behind Custom… — they are GTK/portal windows, not the page;
+the Bluetooth pairing prompt — it is the shell's (BtAgent), Settings only starts the pair
+(`bluetooth-pairing` is Settings' side of it); a shortcut recorder and a window-rule edit dialog —
+0.27.1 has neither (Keyboard shortcuts is a read-only list; a rule is edited in its row:
+`windowrules`, `windowrules-select`); motion (a drag on the arrangement canvas, a slider mid-drag,
+the countdown ticking, the reveal's smooth scroll, hover and keyboard-focus rings) — stills cannot
+show it; check those by hand against the behaviour notes above.
+
+The phase-0 set (394 PNGs + `shots.log`) is in the session scratch folder
+`…/scratchpad/settings-port/ref/` (not committed: regenerate with the command above).
 
 ## Measured
 
-(phase 1 and 3.)
+(phase 1 and 3.) Phase 0 only checked that `scripts/measure.sh` works: one warm-up + one run of the
+installed 0.27.1 (`/usr/bin/ewe-settings`), Ewe Dark, `PERF_PAGES="network bluetooth input"` —
+first frame 859 ms, painted 2428 ms, PSS 274 MB at +5 s (ewe-settings 105 + WebKitWebProcess 151 +
+WebKitNetworkProcess 19), 287 MB after three pages, 3 processes. One run on a busy box: a smoke
+test, not a number to quote.
 
 ## Known differences from 0.27.1
 
@@ -98,7 +384,33 @@ every program run, every `qs ipc` verb, every flag — in Komble's table format.
 
 (as found.)
 
+Phase 0:
+- **The window rule matches the title**, not the class (`hyprland.lua:808-814`, `^ewe [Ss]ettings$`
+  → float, centre, 880×620). A native window titled anything else (say "ewe-settings-next") tiles
+  instead; and the size people actually see is 880×620 — hence the `-w880` scenes.
+- `ewe-settings --page sound` is sent by the shell's Quick settings "Sound settings" button and
+  lands nowhere (no Sound page). Not this port's to fix (shell lane), but don't "fix" it by
+  accepting unknown ids: unknown ids are ignored by contract.
+- The shell's `HyprMon.qml luaArgs` drifted from `hypr.js` on 2026-12-05 — see "Byte-identical
+  generators" above: the parity target (hypr.js) is no longer what the shell writes.
+- `run_out` returns stdout + stderr: error text can land in values (the hostname row showed
+  "hostnamectl: refused…" in a measurement run). The Rust settings-core should keep the 0.27.1
+  results for parity but look at each caller that displays the text.
+- `per_window_kb status` is `pgrep -f "[k]b-per-window.py"` — it sees every process of the user,
+  so in a test or measurement it reports the live desktop's daemon.
+- The reference shots wear the CURRENT ewe's tokens (`ewe-theme show` from ewe `92ffdeb`), exactly
+  as the installed 0.27.1 does at run time (it never uses its compiled tokens.css when ewe-theme
+  answers); regenerate `.dev-mock/` (`MOCK_REFRESH=1`) when the design system changes.
+- Shot scripting: bits-ui Select and dropdown Menu triggers open on `pointerdown` (a `click` after
+  it shuts a Menu again); Select items pick on `pointerup`; Sheets and Dialogs open on `click`.
+  Wallpaper thumbnails are `loading="lazy"`: off-screen ones never load in a shot.
+
 ## Status
 
 - 2026-12-13: plan written; worktree `.wt/settings-libewe` (`feat/settings-libewe` from
   `v0.27.1-beta`); phase 0 (ref) and phase 1 (foundation) started.
+- 2026-12-13: phase 0 done on `settings/ref` (`.wt/settings-ref`): the contract inventory above;
+  `scripts/mock-shot.py`, `mock-shots.sh`, `vite.mock.config.js`, `side.py`, `measure.sh`,
+  `scenes.md` (197 scenes); the reference set of 0.27.1 — 394 shots, both themes, all settled;
+  `measure.sh` checked headless against the installed 0.27.1. Open for the lead: the `monitors.lua`
+  drift (follow hypr.js or the shell's newer `luaArgs`), the window title, the file/colour choosers.

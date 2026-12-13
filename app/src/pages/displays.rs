@@ -1617,7 +1617,11 @@ mod tests {
         assert!(dropped(&specs, &d, 1450.0, 10.0).is_none());
         assert_eq!(align_cross(500.0, 0.0, 900.0, 1440.0), 500.0);
         assert_eq!(align_cross(60.0, 0.0, 900.0, 1440.0), 0.0, "magnetised");
-        assert_eq!(align_cross(-480.0, 0.0, 900.0, 1440.0), -540.0, "bottoms aligned");
+        assert_eq!(
+            align_cross(-480.0, 0.0, 900.0, 1440.0),
+            -540.0,
+            "bottoms aligned"
+        );
     }
 
     #[test]

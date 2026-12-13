@@ -11,16 +11,22 @@ pkgname=ewe-settings
 # extracts to <repo>-<tag without the leading v>, so the source URL and
 # the directory below follow _tag, never pkgver. The release workflow
 # rewrites both.
-_tag=v0.27.1-beta
-pkgver=0.27.1beta
+_tag=v0.28.0-beta
+pkgver=0.28.0beta
 pkgrel=1
 pkgdesc="ewe Settings, the settings app for the ewe desktop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/prj786/ewe-settings"
 license=('MIT')
 
-depends=('webkit2gtk-4.1' 'gtk3' 'quickshell')
-makedepends=('rust' 'cargo' 'nodejs' 'npm')
+# A native app on libewe (ewe's toolkit on iced) since 0.28.0-beta: no web view.
+# winit opens Wayland and xkbcommon with dlopen, so they are listed here; the
+# ICU data for dates and numbers is compiled in. quickshell: `qs ipc` to the
+# shell. Everything it runs (ewe-conf, hyprctl, nmcli, ewe-bt, timedatectl …)
+# comes with ewe.
+depends=('wayland' 'libxkbcommon' 'quickshell')
+# git: libewe is a git dependency, pinned by rev in Cargo.lock.
+makedepends=('rust' 'cargo' 'git')
 
 # The app was called hypr-shell-settings before the DE became ewe; these three
 # make pacman treat this package as its direct successor (installing it removes
@@ -30,7 +36,7 @@ conflicts=('hypr-shell-settings')
 replaces=('hypr-shell-settings')
 
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/$_tag.tar.gz")
-sha256sums=('8e77c497cc5ae95d114224b261fc327a087bb34e400bd384f4911100fb1c2f2b')
+sha256sums=('SKIP')
 
 # Arch enables LTO in makepkg.conf, which injects -flto into CFLAGS/LDFLAGS.
 # Any crate shipping hand-written assembly (ring, via rustls) fails to link with
@@ -40,23 +46,18 @@ options=(!lto !debug)
 
 build() {
   cd "$srcdir/$pkgname-${_tag#v}"
-  npm ci
-  # Through the Tauri CLI, NOT bare `cargo build`. tauri-build decides
-  # dev-vs-production at compile time; a plain cargo build stays in dev mode and
-  # bakes devUrl (localhost) into the binary, so the installed app launches and
-  # shows "Could not connect to localhost: Connection refused".
-  npm run tauri build -- --no-bundle
+  cargo build --release --locked -p ewe-settings
 }
 
 package() {
   cd "$srcdir/$pkgname-${_tag#v}"
-  install -Dm755 src-tauri/target/release/ewe-settings "$pkgdir/usr/bin/ewe-settings"
+  install -Dm755 target/release/ewe-settings "$pkgdir/usr/bin/ewe-settings"
   # A shell that predates the rename still launches `hypr-settings`.
   ln -s ewe-settings "$pkgdir/usr/bin/hypr-settings"
   install -Dm644 packaging/ewe-settings.desktop \
     "$pkgdir/usr/share/applications/ewe-settings.desktop"
   for s in 32 64 128 256; do
-    install -Dm644 "src-tauri/icons/${s}x${s}.png" \
+    install -Dm644 "packaging/icons/${s}x${s}.png" \
       "$pkgdir/usr/share/icons/hicolor/${s}x${s}/apps/ewe-settings.png"
   done
   install -Dm644 packaging/ewe-settings.svg \

@@ -1,0 +1,22 @@
+[package]
+name = "settings-core"
+version = "0.28.0-beta"
+description = "ewe Settings' back end and the page's pure logic, with no UI toolkit in it"
+authors = ["scubba"]
+license = "MIT"
+edition = "2021"
+
+# The back end of the libewe app (app/); until 0.28.0-beta (the tag
+# `tauri-final`) the Tauri build stood on it too. Nothing here knows a window.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# no `preserve_order`: the Tauri build writes user-theme.json from a Value
+# with sorted keys, and a feature turned on here would reach it too. The
+# page's own objects keep their order in `js::Val`.
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+# Find a setting folds accents the way search.js did (`normalize("NFKD")`)
+unicode-normalization = "0.1"
+
+[dev-dependencies]
+tempfile = "3"

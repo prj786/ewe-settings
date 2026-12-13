@@ -1,0 +1,16 @@
+{
+  "prefs": { "accent": "#eeb407", "tintBorders": true, "eventSounds": true },
+  "custom_accent": "#3a86ff",
+  "gruvbox": {
+    "slug": "gruvbox-dark", "name": "Gruvbox Dark", "variant": "dark", "builtin": false, "semantic": false,
+    "accent": "#d79921", "current": true, "source": "base16", "overrides": [],
+    "swatch": ["#282828", "#3c3836", "#ebdbb2", "#d79921", "#fb4934"]
+  },
+  "gruvbox_show": {
+    "ok": true, "slug": "gruvbox-dark",
+    "roles": { "surface-base": "#282828", "surface-raised": "#32302f", "surface-overlay": "#3c3836",
+      "border-subtle": "#504945", "text-primary": "#ebdbb2", "text-disabled": "#7c6f64", "accent": "#d79921" },
+    "adjusted": [{ "role": "accent-text", "from": "#d79921", "to": "#e0a92f", "why": "contrast" },
+      { "role": "focus-ring", "from": "#d79921", "to": "#e0a92f", "why": "contrast" }]
+  }
+}

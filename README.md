@@ -1,7 +1,9 @@
 # ewe-settings
 
 **ewe Settings**, the settings app for [ewe](https://github.com/prj786/ewe) —
-an Arch-only Hyprland desktop. Tauri v2 + Svelte 5. The display name is
+an Arch-only Hyprland desktop. A native Rust app on
+[libewe](https://github.com/prj786/libewe) (ewe's toolkit on iced) since
+0.28.0-beta — before that Tauri v2 + Svelte 5 (the tag `tauri-final`). The display name is
 "ewe Settings"; the package, the binary, the desktop file and the window
 class stay `ewe-settings`. Formerly `hypr-shell-settings`; the
 package `provides`/`replaces` the old name and ships a `hypr-settings`
@@ -11,7 +13,7 @@ compatibility symlink.
 
 The shell itself is Quickshell/QML, and everything that has to be a Wayland
 layer-shell surface — the bar, dock, notifications, OSD, lock screen — stays
-there, because Tauri cannot create layer-shell surfaces at all.
+there (Settings is an ordinary window, not a layer surface).
 
 Settings is the one piece that does not need to be a layer surface: it is an
 ordinary window. Moving it out keeps a large, rarely-open UI out of the shell
@@ -83,14 +85,21 @@ The checkout is found via `$EWE_REPO` (or the legacy `$HYPR_SHELL_REPO`), then
 
 ## Build
 
+One cargo workspace: `crates/settings-core` (the back end and the old page's
+logic, whose generated files are held byte-identical to the old JavaScript by
+`crates/settings-core/tests/hypr_parity.rs`) and `app/` (the libewe app). The
+port, its rules, the parts catalogue and how to add a page are in
+[docs/SETTINGS-LIBEWE.md](docs/SETTINGS-LIBEWE.md).
+
 ```bash
-npm install
-npm run tauri dev
-npm run check   # Find a setting's index still matches the pages
+cargo run -p ewe-settings                    # the app (talks to the real desktop!)
+cargo run -p ewe-settings -- --page network  # open on a page
+cargo test --workspace                        # flows on the demo back end, parity
+scripts/shots.sh target/debug/ewe-settings <dir> appearance   # headless shots
 ```
 
-`dev-mock.html` (on the dev server) fakes the Tauri bridge so every page
-can be looked at in a browser; its header lists the query parameters.
+`--shot=<scene>` runs a page on the demo back end (the old `dev-mock.html`'s
+answers, `app/demo/`); `scripts/scenes.md` lists every scene.
 
 Packaging is a `PKGBUILD` — Arch only, built on Arch:
 
@@ -98,13 +107,9 @@ Packaging is a `PKGBUILD` — Arch only, built on Arch:
 makepkg -si
 ```
 
-Two things in that PKGBUILD are load-bearing and were each a real bug:
-
-- `options=(!lto)` — LTO breaks linking against the system webkit stack.
-- `npm run tauri build -- --no-bundle`, never a bare `cargo build --release`.
-  `tauri-build` decides dev-vs-production at compile time; a plain cargo build
-  stays in dev mode and bakes `devUrl` (localhost) into the binary, so the
-  installed app opens to "Could not connect to localhost".
+`options=(!lto !debug)`: makepkg's C LTO flags are kept away from the C and
+assembly some crates build (it broke ring under Tauri); Rust's own LTO stays
+on in `[profile.release]`.
 
 ## Licence
 

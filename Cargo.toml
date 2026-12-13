@@ -1,0 +1,40 @@
+# ewe Settings: the back end (crates/settings-core) and the libewe app (app/,
+# the binary `ewe-settings`) — docs/SETTINGS-LIBEWE.md. The Tauri build and the
+# Svelte page went in 0.28.0-beta; their last commit is the tag `tauri-final`.
+[workspace]
+resolver = "2"
+members = ["crates/settings-core", "app"]
+
+# iced's software renderer with libewe's fixes (the clip mask filled once per
+# clip, a shadow clipped to the damage, damage regions merged): libewe carries
+# the patched crate in third_party/iced_tiny_skia, and every app on libewe
+# patches it the same way until iced ships the fixes. The rev is the one
+# app/Cargo.toml pins for libewe (Files, Sync and Komble do the same); without
+# it toasts and menus darken frame by frame.
+[patch.crates-io]
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+panic = "abort"
+
+# The software renderer's pixel pipelines are the one hot loop (ewe Files
+# measured a scrolling list at 21 ms a frame at opt-level "s" and 9 ms at 3).
+[profile.release.package.tiny-skia]
+opt-level = 3
+[profile.release.package.tiny-skia-path]
+opt-level = 3
+[profile.release.package.iced_tiny_skia]
+opt-level = 3
+
+# Optimised but quick to link: shots and feel while developing (never for a
+# start-up or memory number — measure those with --release).
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+panic = "unwind"

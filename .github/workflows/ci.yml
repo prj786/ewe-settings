@@ -11,42 +11,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Tauri needs the webkit/gtk stack to even type-check, because the tauri
-      # crate links against it. This is the Linux build dependency set, not a
-      # runtime one — the app itself targets Arch.
-      - name: System dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev build-essential file
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
 
-      - name: Frontend
-        run: |
-          npm ci
-          npm run build
-
+      # One cargo workspace: the back end (crates/settings-core) and the app on
+      # libewe (app/, docs/SETTINGS-LIBEWE.md). libewe opens Wayland, xkbcommon
+      # and Vulkan with dlopen, so nothing comes from apt (the UI tests need no
+      # display). Without the old page (src/lib, gone since 0.28.0-beta — the tag
+      # `tauri-final`) the parity test holds the Rust to expected.json, the old
+      # JavaScript's recorded answers.
       - name: Rust
-        working-directory: src-tauri
         run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
 
       # A syntax error in the PKGBUILD only shows up when someone tries to
       # install the package, so check it here instead. Settings ships no
       # privileged helper — it only ever writes files the user already owns.
       - name: Shell syntax
-        run: bash -n PKGBUILD
+        run: |
+          bash -n PKGBUILD
+          for f in scripts/*.sh; do bash -n "$f"; done

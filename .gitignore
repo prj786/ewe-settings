@@ -7,3 +7,6 @@ src-tauri/gen/
 pkg/
 *.pkg.tar.*
 *.tar.gz
+
+# the native workspace (crates/settings-core + app)
+/target/

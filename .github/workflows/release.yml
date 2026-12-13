@@ -20,13 +20,13 @@ jobs:
     container: archlinux:base-devel
     steps:
       - name: Install build dependencies
-        # rust ships cargo on Arch; github-cli is for the release upload.
+        # rust ships cargo on Arch; git fetches libewe (a git dependency);
+        # github-cli is for the release upload. libewe opens Wayland and
+        # xkbcommon with dlopen, so no runtime library is needed to build.
         # quickshell (a runtime dep) is not in the official repos — makepkg -d
         # below skips resolving it; the built package still records it.
         run: |
-          pacman -Syu --noconfirm --needed \
-            git nodejs npm rust openssl pkgconf github-cli \
-            webkit2gtk-4.1 gtk3
+          pacman -Syu --noconfirm --needed git rust pkgconf github-cli
 
       - name: Check out the tag
         uses: actions/checkout@v4

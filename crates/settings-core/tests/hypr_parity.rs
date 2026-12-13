@@ -477,8 +477,107 @@ fn cases_devices() -> Vec<Value> {
 
 /// system: APP_CATS and what Default apps, Time and place, Language and User
 /// compute.
+///
+/// The pages' own functions (tidy, optionsFor, cityName, bcp47, inBrowser,
+/// rowSub, fmtBytes, kernelText, the Intl calls) live in their Svelte
+/// components, out of run.mjs' reach: the app's unit tests hold them to
+/// what node answers. Here: the table, every back-end call the five pages
+/// make (the command and its argument object, as api.js sends it), the
+/// shape write, and Find a setting over their rows.
 fn cases_system() -> Vec<Value> {
-    vec![]
+    let mut c = vec![json!({ "name": "const-APP_CATS", "const": "hypr.APP_CATS" })];
+    let calls: Vec<(&str, Value)> = vec![
+        ("mimeDefault", json!(["x-scheme-handler/https"])),
+        ("mimeApps", json!(["text/plain"])),
+        ("appNames", json!([["helium.desktop", "zen.desktop"]])),
+        (
+            "setMimeDefault",
+            json!([
+                "helium.desktop",
+                [
+                    "x-scheme-handler/https",
+                    "x-scheme-handler/http",
+                    "text/html"
+                ],
+                true
+            ]),
+        ),
+        (
+            "setMimeDefault",
+            json!(["mpv.desktop", ["video/mp4"], false]),
+        ),
+        ("timeInfo", json!([])),
+        ("listTimezones", json!([])),
+        ("setTimezone", json!(["Europe/Berlin"])),
+        ("setAutoTimezone", json!([true])),
+        ("setAutoTimezone", json!([false])),
+        ("setNtp", json!([false])),
+        ("formatsInfo", json!([])),
+        ("setFormats", json!(["de_DE.UTF-8"])),
+        ("setFormats", json!([""])),
+        ("localeInfo", json!([])),
+        ("setLocale", json!(["ka_GE.UTF-8"])),
+        ("languagePacks", json!(["ka_GE.UTF-8"])),
+        (
+            "installPackages",
+            json!([["firefox-i18n-ka", "hunspell-de"]]),
+        ),
+        ("spellInfo", json!([])),
+        ("kombleSearch", json!(["hunspell-ka"])),
+        (
+            "setConf",
+            json!(["desktop.language.spellcheck", ["ka_GE", "en_US"]]),
+        ),
+        ("setConf", json!(["desktop.language.check_spelling", false])),
+        ("syncAppInstalled", json!([])),
+        ("openSyncApp", json!([])),
+        ("userInfo", json!([])),
+        ("qsIpc", json!(["cloud", "status"])),
+        ("qsIpc", json!(["google", "status"])),
+        ("googleClientInfo", json!([])),
+        ("saveAvatar", json!(["iVBORw0KGgo="])),
+        ("setRealName", json!(["Nino Beridze"])),
+        ("diagnostics", json!([])),
+        ("addonsState", json!([false])),
+        ("openAddons", json!([])),
+    ];
+    for (i, (f, args)) in calls.into_iter().enumerate() {
+        c.push(json!({ "name": format!("flow-system-{i}-{f}"),
+            "steps": [{ "flow": format!("api.{f}"), "args": args }], "prefs": {}, "answers": {} }));
+    }
+    for shape in ["rounded", "square", "circle"] {
+        c.push(json!({ "name": format!("flow-system-shape-{shape}"),
+            "steps": [{ "flow": "overrides.setPrefs", "args": [{ "avatarShape": shape }] }],
+            "prefs": { "accent": "#eeb407" }, "file": { "accent": "#eeb407" },
+            "answers": { "write_prefs": "$merge_prefs" } }));
+    }
+    for q in [
+        "browser",
+        "mail",
+        "pdf",
+        "timezone",
+        "ntp",
+        "clock",
+        "formats",
+        "24-hour",
+        "language",
+        "spelling",
+        "dictionary",
+        "avatar",
+        "name",
+        "nextcloud",
+        "sync",
+        "gmail",
+        "version",
+        "ram",
+        "portal",
+        "restart",
+        "about",
+        "komble",
+    ] {
+        c.push(json!({ "name": format!("search-system-{q}"), "search": q }));
+    }
+    c
 }
 
 /// The slices' functions (`None`: not theirs).
@@ -505,8 +604,23 @@ fn constant_net(_name: &str) -> Option<Val> {
 fn constant_devices(_name: &str) -> Option<Val> {
     None
 }
-fn constant_system(_name: &str) -> Option<Val> {
-    None
+fn constant_system(name: &str) -> Option<Val> {
+    use settings_core::hypr::apps::APP_CATS;
+    match name {
+        "hypr.APP_CATS" => Some(Val::Arr(
+            APP_CATS
+                .iter()
+                .map(|c| {
+                    Val::from_pairs([
+                        ("key", s(c.key)),
+                        ("mime", s(c.mime)),
+                        ("mimes", Val::Arr(c.mimes.iter().map(|m| s(*m)).collect())),
+                    ])
+                })
+                .collect(),
+        )),
+        _ => None,
+    }
 }
 
 /// The slices' flows: `Some(result)` when the flow is theirs.
@@ -538,13 +652,66 @@ async fn flow_devices(
     None
 }
 async fn flow_system(
-    _flow: &str,
-    _args: &[Value],
-    _api: &Api,
+    flow: &str,
+    args: &[Value],
+    api: &Api,
     _st: &mut Stores,
     _fx: &mut Effects,
 ) -> Option<Result<(), String>> {
-    None
+    // api.js' calls: what reaches the back end is compared; the answers
+    // (null here) are not the point, so they are let go
+    let st = |i: usize| {
+        args.get(i)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let b = |i: usize| args.get(i).and_then(Value::as_bool).unwrap_or(false);
+    let list = |i: usize| -> Vec<String> {
+        args.get(i)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    match flow {
+        "api.mimeDefault" => drop(api.mime_default(st(0)).await),
+        "api.mimeApps" => drop(api.mime_apps(st(0)).await),
+        "api.appNames" => drop(api.app_names(list(0)).await),
+        "api.setMimeDefault" => drop(api.set_mime_default(st(0), list(1), b(2)).await),
+        "api.timeInfo" => drop(api.time_info().await),
+        "api.listTimezones" => drop(api.list_timezones().await),
+        "api.setTimezone" => drop(api.set_timezone(st(0)).await),
+        "api.setAutoTimezone" => drop(api.set_auto_timezone(b(0)).await),
+        "api.setNtp" => drop(api.set_ntp(b(0)).await),
+        "api.formatsInfo" => drop(api.formats_info().await),
+        "api.setFormats" => drop(api.set_formats(st(0)).await),
+        "api.localeInfo" => drop(api.locale_info().await),
+        "api.setLocale" => drop(api.set_locale(st(0)).await),
+        "api.languagePacks" => drop(api.language_packs(st(0)).await),
+        "api.installPackages" => drop(api.install_packages(list(0)).await),
+        "api.spellInfo" => drop(api.spell_info().await),
+        "api.kombleSearch" => drop(api.komble_search(st(0)).await),
+        "api.setConf" => drop(
+            api.set_conf(st(0), args.get(1).cloned().unwrap_or_default())
+                .await,
+        ),
+        "api.syncAppInstalled" => drop(api.sync_app_installed().await),
+        "api.openSyncApp" => drop(api.open_sync_app().await),
+        "api.userInfo" => drop(api.user_info().await),
+        "api.qsIpc" => drop(api.qs_ipc(st(0), st(1), None).await),
+        "api.googleClientInfo" => drop(api.google_client_info().await),
+        "api.saveAvatar" => drop(api.save_avatar(st(0)).await),
+        "api.setRealName" => drop(api.set_real_name(st(0)).await),
+        "api.diagnostics" => drop(api.diagnostics().await),
+        "api.addonsState" => drop(api.addons_state(Some(b(0))).await),
+        "api.openAddons" => drop(api.open_addons(None).await),
+        _ => return None,
+    }
+    Some(Ok(()))
 }
 
 // ---------------------------------------------------------------------------

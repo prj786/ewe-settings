@@ -242,19 +242,91 @@ const SAVER: &[Row] = &[];
 // ── System (the system slice fills these) ───────────────────────────────────
 
 /// Default apps.
-const DEFAULTS: &[Row] = &[];
+const DEFAULTS: &[Row] = &[
+    r("defaults", "Browser", "", "default web links"),
+    r("defaults", "Mail", "", "default email mailto"),
+    r("defaults", "Text editor", "", "default text notes"),
+    r("defaults", "Image viewer", "", "default pictures photos"),
+    r("defaults", "Video player", "", "default videos movies"),
+    r("defaults", "File manager", "", "default folders files"),
+];
 
 /// Time and place.
-const TIME: &[Row] = &[];
+const TIME: &[Row] = &[
+    r("time", "Date and time", "Clock", "clock now"),
+    r("time", "Network time", "Clock", "ntp sync clock"),
+    r("time", "Set the time zone automatically", "Time zone", "timezone automatic location"),
+    r("time", "Region", "Time zone", "timezone continent"),
+    r("time", "Zone", "Time zone", "timezone city"),
+    r("time", "Region", "Formats", "formats date time number decimal 24-hour 12-hour clock week monday sunday metric imperial currency paper locale"),
+];
 
 /// Language.
-const LANGUAGE: &[Row] = &[];
+const LANGUAGE: &[Row] = &[
+    r(
+        "language",
+        "Display language",
+        "Display language",
+        "language locale translation",
+    ),
+    r(
+        "language",
+        "Check spelling as you type",
+        "Spell checking",
+        "spelling spell checker dictionary hunspell typos",
+    ),
+    r(
+        "language",
+        "Spelling languages",
+        "Spell checking",
+        "spelling dictionary add language hunspell",
+    ),
+];
 
 /// User.
-const USER: &[Row] = &[];
+const USER: &[Row] = &[
+    r(
+        "user",
+        "Picture and name",
+        "",
+        "avatar photo face full name",
+    ),
+    r("user", "Picture shape", "", "avatar circle rounded square"),
+    r(
+        "user",
+        "Nextcloud account",
+        "Nextcloud account",
+        "account cloud sign in login",
+    ),
+    r(
+        "user",
+        "Sync status",
+        "Settings sync",
+        "backup restore sync",
+    ),
+    r("user", "Google", "Google", "gmail drive"),
+];
 
 /// About this computer.
-const SYSTEM: &[Row] = &[];
+const SYSTEM: &[Row] = &[
+    r("system", "ewe", "", "version"),
+    r("system", "Hyprland", "", "compositor version"),
+    r("system", "Memory", "", "ram"),
+    r("system", "Disk", "", "storage space"),
+    r("system", "Plugins", "Plugins", "komble extensions add-ons"),
+    r(
+        "system",
+        "Session health",
+        "Session health",
+        "portal services",
+    ),
+    r(
+        "system",
+        "Restart the shell",
+        "Shell",
+        "restart reload bar dock panels",
+    ),
+];
 
 /// The rows of one page, in search.js' order.
 pub fn rows_of(page: &str) -> &'static [Row] {

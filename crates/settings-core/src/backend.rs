@@ -39,7 +39,6 @@ pub(crate) fn ewe_conf_bin_pub() -> Option<PathBuf> {
 /// ewe-conf (RFC-001 Phase 4 — desktop.input first): the pane sends its
 /// state object, ewe-conf derives every artifact. Key shape is validated
 /// so the frontend can't reach arbitrary keys by accident.
-#[tauri::command]
 pub async fn set_conf(key: String, value: Value) -> Result<(), String> {
     if !key
         .chars()
@@ -220,7 +219,6 @@ fn config_path(rel: &str) -> Result<PathBuf, String> {
     Ok(home().join(".config").join(rel))
 }
 
-#[tauri::command]
 pub async fn read_config(rel: String) -> Result<String, String> {
     if !is_allowed_read(&rel) {
         return Err(format!("read not allowed: {rel}"));
@@ -229,7 +227,6 @@ pub async fn read_config(rel: String) -> Result<String, String> {
     Ok(std::fs::read_to_string(config_path(&rel)?).unwrap_or_default())
 }
 
-#[tauri::command]
 pub async fn write_config(rel: String, content: String) -> Result<(), String> {
     if !is_allowed_write(&rel) {
         return Err(format!("write not allowed: {rel}"));
@@ -257,7 +254,6 @@ pub async fn write_config(rel: String, content: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn remove_config(rel: String) -> Result<(), String> {
     if !is_allowed_write(&rel) {
         return Err(format!("remove not allowed: {rel}"));
@@ -284,7 +280,6 @@ pub(crate) async fn run_out(bin: &str, args: &[&str]) -> Result<String, String> 
 }
 
 /// Read-only hyprctl queries the panes need. First argument gates the shape.
-#[tauri::command]
 pub async fn hyprctl_query(args: Vec<String>) -> Result<String, String> {
     let ok = match args.first().map(String::as_str) {
         Some("monitors") | Some("devices") | Some("getoption") => true,
@@ -304,7 +299,6 @@ pub async fn hyprctl_query(args: Vec<String>) -> Result<String, String> {
 
 /// The one eval runner (mirrors HyprMon.runEvals): each statement is a single
 /// `hl.…` Lua line; any non-`ok` reply is an error the UI must surface.
-#[tauri::command]
 pub async fn run_evals(stmts: Vec<String>) -> Result<(), String> {
     let mut errs: Vec<String> = Vec::new();
     for s in &stmts {
@@ -331,7 +325,6 @@ pub async fn run_evals(stmts: Vec<String>) -> Result<(), String> {
 
 /// The escape hatch for a black screen: wake dpms, then the frontend re-applies
 /// the saved profile. The dispatch arg must be Lua on this Hyprland.
-#[tauri::command]
 pub async fn dpms_on() -> Result<(), String> {
     let _ = run_out("hyprctl", &["dispatch", "hl.dsp.dpms(\"on\")"]).await?;
     Ok(())
@@ -339,7 +332,6 @@ pub async fn dpms_on() -> Result<(), String> {
 
 /// Full config reload — needed when a change can only land via re-sourcing the
 /// files (a window rule cannot be withdrawn at runtime, only added).
-#[tauri::command]
 pub async fn hyprctl_reload() -> Result<(), String> {
     let _ = run_out("hyprctl", &["reload"]).await?;
     Ok(())
@@ -349,7 +341,6 @@ pub async fn hyprctl_reload() -> Result<(), String> {
 /// /sys/class/drm/card*-<connector>/vrr_capable. Hyprland silently ignores a
 /// vrr rule the hardware can't honour, so the UI needs this to dim the toggle
 /// instead of claiming "Applied" for a no-op. Missing node → not capable.
-#[tauri::command]
 pub async fn vrr_caps() -> Result<serde_json::Value, String> {
     let mut map = serde_json::Map::new();
     if let Ok(rd) = std::fs::read_dir("/sys/class/drm") {
@@ -372,7 +363,6 @@ pub async fn vrr_caps() -> Result<serde_json::Value, String> {
 /// settings UIs offer (~250 layouts, ~900 variants). Returned in the UI's
 /// {c, n} idiom; the curated KB_PRESETS array stays only as a fallback for
 /// the day the file is missing.
-#[tauri::command]
 pub async fn xkb_registry() -> Result<serde_json::Value, String> {
     let text =
         std::fs::read_to_string("/usr/share/X11/xkb/rules/base.lst").map_err(|e| e.to_string())?;
@@ -424,7 +414,6 @@ pub async fn xkb_registry() -> Result<serde_json::Value, String> {
 // This pane is the ONLY writer of the latch; zone/NTP changes go through
 // timedatectl, whose polkit policy prompts via the DE's own agent when needed.
 
-#[tauri::command]
 pub async fn time_info() -> Result<Value, String> {
     let show = run_out("timedatectl", &["show"]).await?;
     let mut tz = String::new();
@@ -448,7 +437,6 @@ pub async fn time_info() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
 pub async fn list_timezones() -> Result<Vec<String>, String> {
     Ok(run_out("timedatectl", &["list-timezones"])
         .await?
@@ -459,7 +447,6 @@ pub async fn list_timezones() -> Result<Vec<String>, String> {
 
 /// A manual pick sets the zone AND drops the latch, so auto-detect never
 /// fights the human's choice (the dispatcher checks the latch first).
-#[tauri::command]
 pub async fn set_timezone(tz: String) -> Result<(), String> {
     let ok_charset = tz
         .chars()
@@ -483,7 +470,6 @@ pub async fn set_timezone(tz: String) -> Result<(), String> {
 /// Auto on: remove the latch, clear the flap-throttle stamp, and give the
 /// dispatcher an immediate shot instead of waiting for the next network
 /// event. Auto off: latch the current zone as the human's choice.
-#[tauri::command]
 pub async fn set_auto_timezone(on: bool) -> Result<(), String> {
     let script = if on {
         "rm -f /etc/ewe/manual-timezone /run/ewe-auto-timezone.stamp; \
@@ -496,7 +482,6 @@ pub async fn set_auto_timezone(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn set_ntp(on: bool) -> Result<(), String> {
     run_out(
         "timedatectl",
@@ -810,7 +795,6 @@ const REGION_NAMES: &[(&str, &str)] = &[
 /// Current LANG plus every choice. localectl is the authority (it is what
 /// `set-locale` writes through); /etc/locale.conf is the fallback for a
 /// session where localed is not reachable.
-#[tauri::command]
 pub async fn locale_info() -> Result<Value, String> {
     let mut current = String::new();
     for line in run_out("localectl", &["status"])
@@ -1005,7 +989,6 @@ pub(crate) async fn pkexec_script(script: &str, what: &str) -> Result<(), String
 /// is nothing to build. The locale must come from SUPPORTED: the charset
 /// check above is what keeps the string shell-safe inside the script. The
 /// regional formats (LC_*, Time and place → Formats) are kept as they are.
-#[tauri::command]
 pub async fn set_locale(locale: String) -> Result<(), String> {
     let l = locale.trim().to_string();
     if !valid_locale(&l) || !supported_locales().contains(&l) {
@@ -1071,7 +1054,6 @@ fn pacman_missing(stderr: &str) -> Vec<String> {
         .collect()
 }
 
-#[tauri::command]
 pub async fn install_packages(names: Vec<String>) -> Result<Value, String> {
     let mut want: Vec<String> = Vec::new();
     for n in names.iter().map(|n| n.trim()) {
@@ -1177,7 +1159,6 @@ fn valid_im(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c))
 }
 
-#[tauri::command]
 pub async fn ime(args: Vec<String>) -> Result<Value, String> {
     let verb = args.first().map(String::as_str).unwrap_or("");
     let rest: &[String] = args.get(1..).unwrap_or(&[]);
@@ -1231,20 +1212,17 @@ async fn run_sh(script: &str) -> Result<String, String> {
 }
 
 /// wallpaper.sh is the single authority on backends; ask it.
-#[tauri::command]
 pub async fn wallpaper_backend() -> Result<String, String> {
     run_sh("\"$HOME/.config/hypr/scripts/wallpaper.sh\" --backend 2>/dev/null").await
 }
 
 /// Re-apply wallpapers; error:/note: lines come back for the banner.
-#[tauri::command]
 pub async fn wallpaper_reapply() -> Result<String, String> {
     run_sh("\"$HOME/.config/hypr/scripts/wallpaper.sh\" --reapply 2>&1").await
 }
 
 /// Restart hypridle on the generated config (Screensaver pane). The sleep lets
 /// the atomic temp+rename land before hypridle reads the file.
-#[tauri::command]
 pub async fn restart_hypridle() -> Result<(), String> {
     let _ = run_sh(
         "pkill -x hypridle; sleep 0.6; setsid hypridle -c \"$HOME/.config/hypr/generated/hypridle.conf\" >/dev/null 2>&1 &",
@@ -1256,7 +1234,6 @@ pub async fn restart_hypridle() -> Result<(), String> {
 /// The shell as a whole (ewe.service: bar, dock, panels). Windows stay open —
 /// only Quickshell restarts. The fallback for a change that did not apply
 /// live, and for an update that replaced the shell's files under a running qs.
-#[tauri::command]
 pub async fn restart_shell() -> Result<(), String> {
     let out = Command::new("systemctl")
         .args(["--user", "restart", "ewe.service"])
@@ -1272,7 +1249,6 @@ pub async fn restart_shell() -> Result<(), String> {
 
 /// Per-window keyboard-layout daemon control. The [k] pattern trick keeps
 /// pgrep/pkill from matching the wrapping `sh -c` itself.
-#[tauri::command]
 pub async fn per_window_kb(action: String) -> Result<bool, String> {
     match action.as_str() {
         "status" => {}
@@ -1298,7 +1274,6 @@ pub async fn per_window_kb(action: String) -> Result<bool, String> {
 
 /// GTK/Qt/icon/cursor theming in one pass — colorscheme.sh is the single
 /// authority (same script the shell runs at startup).
-#[tauri::command]
 pub async fn apply_colorscheme(scheme: String, accent: String) -> Result<(), String> {
     if scheme != "dark" && scheme != "light" {
         return Err("scheme must be dark|light".into());
@@ -1328,7 +1303,6 @@ fn scheme_verb_writes(verb: &str) -> bool {
 /// arguments are checked here (argv, never a shell); ewe-theme writes
 /// ewe.conf through ewe-conf, whose hooks repaint the shell and the
 /// toolkits, so nothing else in this app has to run for a scheme change.
-#[tauri::command]
 pub async fn theme_scheme(args: Vec<String>) -> Result<Value, String> {
     const VERBS: &[&str] = &[
         "list",
@@ -1395,7 +1369,6 @@ const WP_EXTS: &[&str] = &[
     "jpg", "jpeg", "png", "webp", "gif", "mp4", "webm", "mkv", "mov", "m4v",
 ];
 
-#[tauri::command]
 pub async fn default_wallpaper_dir() -> Result<String, String> {
     let h = home();
     // the shipped ewe set first (config-farm resolution finds the checkout's
@@ -1417,7 +1390,6 @@ pub async fn default_wallpaper_dir() -> Result<String, String> {
 }
 
 /// Image/video files directly inside `dir` (no recursion — same as the shell).
-#[tauri::command]
 pub async fn list_wallpapers(dir: String) -> Result<Vec<String>, String> {
     let p = PathBuf::from(&dir);
     if !p.is_absolute() || !p.starts_with(home()) {
@@ -1490,7 +1462,6 @@ fn parse_desktop_file(path: &std::path::Path) -> Option<Value> {
 }
 
 /// Launchable applications, for the Startup pane's picker.
-#[tauri::command]
 pub async fn desktop_apps() -> Result<Vec<Value>, String> {
     let mut dirs = vec![
         PathBuf::from("/usr/share/applications"),
@@ -1602,7 +1573,6 @@ fn desktop_name_in(dirs: &[PathBuf], id: &str) -> Option<String> {
 /// Display names for desktop ids (Default apps, the default browser):
 /// `{ "brave-browser.desktop": "Brave Web Browser", … }`. An id with no
 /// readable entry is left out, and the page falls back to a tidied id.
-#[tauri::command]
 pub async fn app_names(ids: Vec<String>) -> Result<Value, String> {
     let dirs = application_dirs();
     let mut map = serde_json::Map::new();
@@ -1631,7 +1601,6 @@ fn valid_mime(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | '+'))
 }
 
-#[tauri::command]
 pub async fn mime_default(mime: String) -> Result<String, String> {
     if !valid_mime(&mime) {
         return Err("invalid mime".into());
@@ -1644,7 +1613,6 @@ pub async fn mime_default(mime: String) -> Result<String, String> {
 
 /// Apps that can handle a mime type — `gio mime` recommended, falling back to
 /// registered (same as the shell's probe).
-#[tauri::command]
 pub async fn mime_apps(mime: String) -> Result<Vec<String>, String> {
     if !valid_mime(&mime) {
         return Err("invalid mime".into());
@@ -1679,7 +1647,6 @@ pub async fn mime_apps(mime: String) -> Result<Vec<String>, String> {
     Ok(if rec.is_empty() { reg } else { rec })
 }
 
-#[tauri::command]
 pub async fn set_mime_default(
     desktop_id: String,
     mimes: Vec<String>,
@@ -1703,7 +1670,6 @@ pub async fn set_mime_default(
 
 // ── system diagnostics (System pane) ────────────────────────────────────────
 
-#[tauri::command]
 pub async fn diagnostics() -> Result<Value, String> {
     let text = run_sh(concat!(
         "echo \"gsession=$(systemctl --user is-active graphical-session.target 2>/dev/null)\";",
@@ -1824,7 +1790,6 @@ fn read_sys_i64(p: &std::path::Path) -> Option<i64> {
     read_sys(p)?.parse().ok()
 }
 
-#[tauri::command]
 pub async fn power_info() -> Result<Value, String> {
     let mut bat = json!(null);
     if let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") {
@@ -1892,7 +1857,6 @@ pub async fn power_info() -> Result<Value, String> {
     }))
 }
 
-#[tauri::command]
 pub async fn set_power_profile(profile: String) -> Result<(), String> {
     if !["power-saver", "balanced", "performance"].contains(&profile.as_str()) {
         return Err("unknown profile".into());
@@ -1931,19 +1895,16 @@ async fn ewe_game(args: &[&str]) -> Result<Value, String> {
     Ok(v)
 }
 
-#[tauri::command]
 pub async fn game_status() -> Result<Value, String> {
     ewe_game(&["status"]).await
 }
 
-#[tauri::command]
 pub async fn game_set(on: bool) -> Result<Value, String> {
     ewe_game(&[if on { "on" } else { "off" }]).await
 }
 
 /// Charge ceiling: the kernel attribute is group-writable only when the udev
 /// rule from install.sh is present — otherwise this errors and the UI says why.
-#[tauri::command]
 pub async fn set_charge_limit(pct: i64) -> Result<(), String> {
     let v = pct.clamp(20, 100);
     if let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") {
@@ -1957,7 +1918,6 @@ pub async fn set_charge_limit(pct: i64) -> Result<(), String> {
     Err("no charge-ceiling control on this machine".into())
 }
 
-#[tauri::command]
 pub async fn set_kbd_backlight(value: i64) -> Result<(), String> {
     let _ = run_out(
         "brightnessctl",
@@ -1971,7 +1931,6 @@ pub async fn set_kbd_backlight(value: i64) -> Result<(), String> {
 // The Google account and the screensaver preview live in the SHELL — the app
 // only sends verbs and reads the status snapshot. Tokens never cross here.
 
-#[tauri::command]
 pub async fn qs_ipc(target: String, func: String, arg: Option<String>) -> Result<String, String> {
     // RFC-005: the account is the shell's Cloud singleton (target "cloud");
     // Google is the optional mail/Drive client; Mail is its own target.
@@ -2072,7 +2031,6 @@ pub async fn qs_ipc(target: String, func: String, arg: Option<String>) -> Result
 /// start-hyprland.sh exports EWE_NO_BLUR=1 on virtual machines and NVIDIA,
 /// and this process inherits the session's environment; Appearance uses it
 /// to suggest 90% or more when Glass can't blur (Glass card).
-#[tauri::command]
 pub fn blur_available() -> bool {
     std::env::var("EWE_NO_BLUR")
         .map(|v| v.trim() != "1")
@@ -2084,7 +2042,6 @@ pub fn blur_available() -> bool {
 /// in ewe. tokens.css is compiled in as the fallback; this is what lets an
 /// edit to the conf recolour the app WITHOUT rebuilding it. The generator is
 /// reused rather than reimplemented, so the mapping lives in one place.
-#[tauri::command]
 pub async fn theme_tokens(theme: String) -> Result<Value, String> {
     if theme.is_empty()
         || theme.len() > 64
@@ -2109,7 +2066,6 @@ pub async fn theme_tokens(theme: String) -> Result<Value, String> {
 // ── the optional Google client file (RFC-005: ewe ships none) ───────────────
 
 /// {path, exists, valid}: the personal OAuth client the Google card needs.
-#[tauri::command]
 pub async fn google_client_info() -> Result<Value, String> {
     let path = home().join(".config/ewe/oauth-client.json");
     let exists = path.exists();
@@ -2139,13 +2095,11 @@ pub async fn google_client_info() -> Result<Value, String> {
 /// ever produced "Waiting for the browser…" (first bare-metal install,
 /// 2026-09-02).
 /// The account app (RFC-006): installed? Only the packaged binary counts.
-#[tauri::command]
 pub fn sync_app_installed() -> bool {
     std::path::Path::new("/usr/bin/ewe-sync").exists()
 }
 
 /// Open ewe-sync — argv only, detached, nothing inherited from this process.
-#[tauri::command]
 pub async fn open_sync_app() -> Result<bool, String> {
     if !sync_app_installed() {
         return Ok(false);
@@ -2159,7 +2113,6 @@ pub async fn open_sync_app() -> Result<bool, String> {
     Ok(true)
 }
 
-#[tauri::command]
 pub async fn net_connectivity() -> Result<String, String> {
     Ok(run_out("nmcli", &["networking", "connectivity", "check"])
         .await
@@ -2167,7 +2120,6 @@ pub async fn net_connectivity() -> Result<String, String> {
         .unwrap_or_else(|_| "unknown".into()))
 }
 
-#[tauri::command]
 pub async fn net_status() -> Result<Value, String> {
     let has_wifi = run_out("nmcli", &["-t", "-f", "TYPE", "device", "status"])
         .await
@@ -2370,7 +2322,6 @@ async fn wifi_saved() -> Value {
 /// The wired port on or off: `device disconnect` drops the link and stops
 /// autoconnect until `device connect` (or a re-plug) — the way to stay on
 /// Wi-Fi with the cable still in.
-#[tauri::command]
 pub async fn wired_set(dev: String, on: bool) -> Result<String, String> {
     if dev.is_empty()
         || dev.len() > 32
@@ -2395,13 +2346,11 @@ pub async fn wired_set(dev: String, on: bool) -> Result<String, String> {
     Ok(out)
 }
 
-#[tauri::command]
 pub async fn wifi_set(on: bool) -> Result<(), String> {
     let _ = run_out("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]).await?;
     Ok(())
 }
 
-#[tauri::command]
 pub async fn wifi_connect(
     ssid: String,
     password: Option<String>,
@@ -2459,7 +2408,6 @@ pub async fn wifi_connect(
 }
 
 /// Bring a saved connection (VPN/WireGuard) up or down by name.
-#[tauri::command]
 pub async fn connection_set(name: String, up: bool) -> Result<String, String> {
     if name.is_empty() || name.len() > 128 {
         return Err("invalid connection name".into());
@@ -2560,7 +2508,6 @@ fn nm_failed(out: &str) -> Option<String> {
 }
 
 /// What kind of profile is asking: {service, data, user, needsPsk}.
-#[tauri::command]
 pub async fn vpn_info(name: String) -> Result<Value, String> {
     if !valid_conn_name(&name) {
         return Err("invalid connection name".into());
@@ -2595,7 +2542,6 @@ pub async fn vpn_info(name: String) -> Result<Value, String> {
 }
 
 /// Store username / password / (L2TP) pre-shared key in the profile.
-#[tauri::command]
 pub async fn vpn_set_secrets(
     name: String,
     user: String,
@@ -2664,7 +2610,6 @@ pub async fn vpn_set_secrets(
 }
 
 /// A new L2TP/IPsec profile from its four facts — no file involved.
-#[tauri::command]
 pub async fn vpn_add_l2tp(
     name: String,
     gateway: String,
@@ -2724,7 +2669,6 @@ pub async fn vpn_add_l2tp(
 }
 
 /// Import an OpenVPN (.ovpn) or WireGuard (.conf) file as a profile.
-#[tauri::command]
 pub async fn vpn_import(kind: String, path: String) -> Result<String, String> {
     let kind = match kind.as_str() {
         "openvpn" | "wireguard" => kind,
@@ -2927,7 +2871,6 @@ fn net_value(key: &str, v: &str) -> Result<String, String> {
 }
 
 /// The saved Wi-Fi and wired profiles: {name, uuid, type, dev, active}.
-#[tauri::command]
 pub async fn net_connections() -> Result<Vec<Value>, String> {
     let text = run_out(
         "nmcli",
@@ -2968,7 +2911,6 @@ pub async fn net_connections() -> Result<Vec<Value>, String> {
 /// One profile: `settings` (the NET_KEYS it has, as nmcli prints them) and
 /// `live` — what is in effect while it is up (addresses, gateway, DNS, the
 /// device and its hardware address).
-#[tauri::command]
 pub async fn net_conn_details(uuid: String) -> Result<Value, String> {
     if !valid_uuid(&uuid) {
         return Err("invalid connection".into());
@@ -3045,7 +2987,6 @@ pub async fn net_conn_details(uuid: String) -> Result<Value, String> {
 /// effect on a profile that is up: `device reapply` keeps the link (IP and
 /// DNS changes), and when NetworkManager cannot reapply a key (MAC, MTU) the
 /// profile is brought up again.
-#[tauri::command]
 pub async fn net_conn_apply(
     uuid: String,
     changes: std::collections::BTreeMap<String, String>,
@@ -3092,7 +3033,6 @@ pub async fn net_conn_apply(
 }
 
 /// Forget a saved Wi-Fi or wired profile.
-#[tauri::command]
 pub async fn net_conn_forget(uuid: String) -> Result<(), String> {
     if !valid_uuid(&uuid) {
         return Err("invalid connection".into());
@@ -3106,7 +3046,6 @@ pub async fn net_conn_forget(uuid: String) -> Result<(), String> {
 }
 
 /// The machine's name on the network (what DHCP and mDNS announce).
-#[tauri::command]
 pub async fn hostname_get() -> Result<String, String> {
     let h = run_out("hostnamectl", &["hostname"])
         .await
@@ -3122,7 +3061,6 @@ pub async fn hostname_get() -> Result<String, String> {
 }
 
 /// Rename the machine. hostnamed asks polkit, so a password prompt may appear.
-#[tauri::command]
 pub async fn hostname_set(name: String) -> Result<(), String> {
     let n = name.trim();
     let ok = !n.is_empty()
@@ -3185,7 +3123,6 @@ async fn install_face(tmp: &std::path::Path) -> Result<String, String> {
 }
 
 /// The frontend crops in a canvas and sends a 512² PNG as base64.
-#[tauri::command]
 pub async fn save_avatar(png_base64: String) -> Result<String, String> {
     if png_base64.len() > 8_000_000 {
         return Err("image too large".into());
@@ -3204,7 +3141,6 @@ pub async fn save_avatar(png_base64: String) -> Result<String, String> {
 
 /// Google profile photo → avatar. Host-validated, downloaded with curl, then
 /// the same ~/.face pipeline.
-#[tauri::command]
 pub async fn avatar_from_url(url: String) -> Result<String, String> {
     let ok = url.starts_with("https://lh3.googleusercontent.com/")
         || url.starts_with("https://lh4.googleusercontent.com/")
@@ -3230,7 +3166,6 @@ pub async fn avatar_from_url(url: String) -> Result<String, String> {
     install_face(&tmp).await
 }
 
-#[tauri::command]
 pub async fn set_real_name(name: String) -> Result<(), String> {
     let n = name.trim();
     if n.is_empty() || n.len() > 128 || n.contains(':') || n.contains('\n') {
@@ -3265,7 +3200,6 @@ pub async fn set_real_name(name: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn user_info() -> Result<Value, String> {
     let user = std::env::var("USER").unwrap_or_default();
     let host = run_out("uname", &["-n"])
@@ -3366,19 +3300,16 @@ async fn ewe_bt(args: &[&str]) -> Result<Value, String> {
     }
 }
 
-#[tauri::command]
 pub async fn bt_status() -> Result<Value, String> {
     ewe_bt(&["status"]).await
 }
 
-#[tauri::command]
 pub async fn bt_power(on: bool) -> Result<(), String> {
     ewe_bt(&["power", if on { "on" } else { "off" }])
         .await
         .map(|_| ())
 }
 
-#[tauri::command]
 pub async fn bt_discoverable(on: bool) -> Result<(), String> {
     ewe_bt(&["discoverable", if on { "on" } else { "off" }])
         .await
@@ -3388,7 +3319,6 @@ pub async fn bt_discoverable(on: bool) -> Result<(), String> {
 /// Discovery runs for `seconds` in a DETACHED ewe-bt: bluez stops scanning
 /// the moment the client that started it leaves the bus, so the call has to
 /// stay alive — the pane polls `bt_status` meanwhile.
-#[tauri::command]
 pub async fn bt_scan(seconds: u32) -> Result<(), String> {
     let Some(bin) = ewe_tool("ewe-bt") else {
         return Err("ewe-bt not installed — Bluetooth settings need ewe 0.12.6 or newer".into());
@@ -3405,7 +3335,6 @@ pub async fn bt_scan(seconds: u32) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
 pub async fn bt_pair(address: String) -> Result<Value, String> {
     if !valid_bt_addr(&address) {
         return Err("bad device address".into());
@@ -3418,7 +3347,6 @@ pub async fn bt_pair(address: String) -> Result<Value, String> {
     ewe_bt(&args).await
 }
 
-#[tauri::command]
 pub async fn bt_connect(address: String) -> Result<(), String> {
     if !valid_bt_addr(&address) {
         return Err("bad device address".into());
@@ -3426,7 +3354,6 @@ pub async fn bt_connect(address: String) -> Result<(), String> {
     ewe_bt(&["connect", address.as_str()]).await.map(|_| ())
 }
 
-#[tauri::command]
 pub async fn bt_disconnect(address: String) -> Result<(), String> {
     if !valid_bt_addr(&address) {
         return Err("bad device address".into());
@@ -3434,7 +3361,6 @@ pub async fn bt_disconnect(address: String) -> Result<(), String> {
     ewe_bt(&["disconnect", address.as_str()]).await.map(|_| ())
 }
 
-#[tauri::command]
 pub async fn bt_trust(address: String, on: bool) -> Result<(), String> {
     if !valid_bt_addr(&address) {
         return Err("bad device address".into());
@@ -3444,7 +3370,6 @@ pub async fn bt_trust(address: String, on: bool) -> Result<(), String> {
         .map(|_| ())
 }
 
-#[tauri::command]
 pub async fn bt_forget(address: String) -> Result<(), String> {
     if !valid_bt_addr(&address) {
         return Err("bad device address".into());

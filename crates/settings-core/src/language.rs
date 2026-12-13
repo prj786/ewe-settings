@@ -289,7 +289,6 @@ fn current_lang(vars: &[(String, String)]) -> String {
 }
 
 /// Everything the Spell checking group shows.
-#[tauri::command]
 pub async fn spell_info() -> Result<Value, String> {
     let installed = installed_dicts();
     let lang = current_lang(&system_locale_vars().await);
@@ -369,7 +368,6 @@ pub async fn spell_info() -> Result<Value, String> {
 
 /// Open Komble's search on a package (a dictionary only the AUR has).
 /// `Ok(false)` when Komble is not installed.
-#[tauri::command]
 pub async fn komble_search(query: String) -> Result<bool, String> {
     if !install_name_ok(&query) {
         return Err("bad search".into());
@@ -431,7 +429,6 @@ pub(crate) fn with_formats(vars: &[(String, String)], formats: &str) -> Vec<(Str
     out
 }
 
-#[tauri::command]
 pub async fn formats_info() -> Result<Value, String> {
     let vars = system_locale_vars().await;
     let lang = current_lang(&vars);
@@ -448,7 +445,6 @@ pub async fn formats_info() -> Result<Value, String> {
 /// One pkexec prompt: generate the locale if needed, then `localectl
 /// set-locale` with LANG kept and the five formats set ("" clears them, so
 /// the formats follow the language again).
-#[tauri::command]
 pub async fn set_formats(locale: String) -> Result<(), String> {
     let l = locale.trim().to_string();
     if !l.is_empty() && (!valid_locale(&l) || !supported_locales().contains(&l)) {
@@ -524,7 +520,6 @@ async fn installed_of(names: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
-#[tauri::command]
 pub async fn language_packs(locale: String) -> Result<Value, String> {
     let l = locale.trim().to_string();
     if !valid_locale(&l) {

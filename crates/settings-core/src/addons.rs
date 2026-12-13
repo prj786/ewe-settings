@@ -33,7 +33,6 @@ const TTL: Duration = Duration::from_secs(5);
 /// removed: [...]}` — `installed` lists valid, installed plugins only (an
 /// invalid one loads nothing, so for the panes it is absent); `legacy` is the
 /// old-ewe escape hatch described above.
-#[tauri::command]
 pub async fn addons_state(refresh: Option<bool>) -> Result<Value, String> {
     if !refresh.unwrap_or(false) {
         let cached = CACHE.lock().ok().and_then(|g| g.clone());
@@ -146,7 +145,6 @@ fn plugin_id_ok(id: &str) -> bool {
 /// when `options` names it (`komble --options=<id>`; an older Komble ignores
 /// the flag and opens on its last page). `Ok(false)` when Komble is not
 /// installed; the pane says so instead of failing silently.
-#[tauri::command]
 pub async fn open_addons(options: Option<String>) -> Result<bool, String> {
     let Some(bin) = komble_bin() else {
         return Ok(false);

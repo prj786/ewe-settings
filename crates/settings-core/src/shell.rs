@@ -51,7 +51,6 @@ fn repo_dir() -> PathBuf {
 }
 
 // ── reading ─────────────────────────────────────────────────────────────────
-#[tauri::command]
 pub async fn read_prefs() -> Result<Value, String> {
     let p = qs_dir().join("user-theme.json");
     match std::fs::read_to_string(&p) {
@@ -65,7 +64,6 @@ pub async fn read_prefs() -> Result<Value, String> {
 /// The version shown in the footer. It is ewe's, not this app's: Settings
 /// is a part of the desktop rather than a product with its own release cycle,
 /// and showing a second number would only invite "which one is the real one".
-#[tauri::command]
 pub async fn shell_version() -> Result<String, String> {
     let v = std::fs::read_to_string(repo_dir().join("VERSION"))
         .map(|s| s.trim().to_string())
@@ -90,7 +88,6 @@ pub async fn shell_version() -> Result<String, String> {
 /// Merge rather than replace: this app does not own every key in that file, and
 /// a naive overwrite would silently drop settings written by the shell or by a
 /// newer version of Settings than the one running.
-#[tauri::command]
 pub async fn write_prefs(patch: Value) -> Result<Value, String> {
     let path = qs_dir().join("user-theme.json");
     let mut cur = match std::fs::read_to_string(&path) {
@@ -256,12 +253,10 @@ pub async fn reload_shell() -> Result<(), String> {
 /// user-theme.json (displays, input, startup): after the write, the running
 /// shell re-reads its state so hotplug/re-assert logic never acts on stale
 /// in-memory copies.
-#[tauri::command]
 pub async fn poke_shell() -> Result<(), String> {
     reload_shell().await
 }
 
-#[tauri::command]
 pub async fn shell_running() -> Result<bool, String> {
     let out = qs_call(&["settings", "ping"]).await;
     Ok(matches!(out, Ok(o) if o.status.success()))

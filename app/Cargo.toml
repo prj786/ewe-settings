@@ -1,0 +1,31 @@
+[package]
+name = "ewe-settings-next"
+version = "0.27.1-beta"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/prj786/ewe-settings"
+rust-version = "1.89"
+description = "ewe Settings on libewe"
+
+[lib]
+name = "ewe_settings"
+path = "src/lib.rs"
+
+# `ewe-settings-next` until the switch: the binary, App::ID, the Wayland app
+# id and the single-instance bus name org.ewe.ewe_settings_next — never the
+# installed Settings' `ewe-settings`.
+[[bin]]
+name = "ewe-settings-next"
+path = "src/main.rs"
+
+[dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+settings-core = { path = "../crates/settings-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync", "time", "rt"] }
+
+[dev-dependencies]
+libewe = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac", features = ["test-utils"] }
+tempfile = "3"
+iced_runtime = "0.14"

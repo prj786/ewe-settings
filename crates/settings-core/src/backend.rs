@@ -72,8 +72,14 @@ pub async fn set_conf(key: String, value: Value) -> Result<(), String> {
     // `hyprctl eval`, so it skips the compositor reload.
     crate::shell::reload_shell().await?;
     // desktop.language (spelling) is read by the apps themselves — nothing
-    // in Hyprland changes, so no compositor reload either
-    if !key.starts_with("desktop.input") && !key.starts_with("desktop.language") {
+    // in Hyprland changes, so no compositor reload either. Nor for
+    // desktop.game: ewe-game reads it when a game starts, and a reload while
+    // game mode is on would bring back the animations, blur and shadows it
+    // turned off at runtime.
+    if !key.starts_with("desktop.input")
+        && !key.starts_with("desktop.language")
+        && !key.starts_with("desktop.game")
+    {
         let _ = Command::new("hyprctl")
             .arg("reload")
             .stdin(Stdio::null())
@@ -88,6 +94,38 @@ pub async fn set_conf(key: String, value: Value) -> Result<(), String> {
 
 fn ewe_conf_bin() -> Option<PathBuf> {
     ewe_tool("ewe-conf")
+}
+
+/// `ewe-conf get <key>`: the value as JSON (a table is an object; a string
+/// comes back as one), or null when the key is not in ewe.conf or there is
+/// no ewe-conf — the caller's defaults stand.
+pub async fn conf_get(key: String) -> Result<Value, String> {
+    if !key
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_')
+    {
+        return Err(format!("bad conf key: {key}"));
+    }
+    let Some(bin) = ewe_conf_bin() else {
+        return Ok(Value::Null);
+    };
+    let out = Command::new(bin)
+        .args(["get", &key])
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .map_err(estr)?;
+    if !out.status.success() {
+        return Ok(Value::Null);
+    }
+    Ok(conf_value(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// What `ewe-conf get` printed, as a value: JSON for tables, lists, numbers
+/// and booleans; a bare string is printed as it is.
+fn conf_value(text: &str) -> Value {
+    let t = text.trim();
+    serde_json::from_str(t).unwrap_or_else(|_| Value::String(t.to_string()))
 }
 
 /// One of the DE's CLI tools (ewe-conf, ewe-mail, ewe-plugin, …): the
@@ -1868,12 +1906,13 @@ pub async fn set_power_profile(profile: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Game mode (ewe 0.42): everything goes through the DE's `ewe-game`, which
-/// owns the state the Quick settings tile, Shaun and GameMode's hooks share.
-/// It prints one JSON object and exits 0; `null` means ewe is older than
-/// 0.42 (no tool), and the page says so instead of failing.
-async fn ewe_game(args: &[&str]) -> Result<Value, String> {
-    let Some(bin) = ewe_tool("ewe-game") else {
+/// One of ewe's JSON tools (`ewe-game`, `ewe-power`): it prints one JSON
+/// object and exits 0, `{"ok": false, "error": …}` when something failed.
+/// `null` means this ewe has no such tool yet, and the page says so (or
+/// leaves the row out) instead of failing. `failed` names the failure when
+/// the tool gave no words of its own.
+async fn ewe_json(tool: &str, args: &[&str], failed: &str) -> Result<Value, String> {
+    let Some(bin) = ewe_tool(tool) else {
         return Ok(Value::Null);
     };
     let out = tokio::time::timeout(
@@ -1881,18 +1920,24 @@ async fn ewe_game(args: &[&str]) -> Result<Value, String> {
         Command::new(bin).args(args).stdin(Stdio::null()).output(),
     )
     .await
-    .map_err(|_| "ewe-game did not answer".to_string())?
+    .map_err(|_| format!("{tool} did not answer"))?
     .map_err(estr)?;
     let v: Value =
-        serde_json::from_slice(&out.stdout).map_err(|_| "ewe-game gave no answer".to_string())?;
+        serde_json::from_slice(&out.stdout).map_err(|_| format!("{tool} gave no answer"))?;
     if v.get("ok") == Some(&Value::Bool(false)) {
         return Err(v
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("game mode failed")
+            .unwrap_or(failed)
             .to_string());
     }
     Ok(v)
+}
+
+/// Game mode (ewe 0.42): everything goes through the DE's `ewe-game`, which
+/// owns the state the Quick settings tile, Shaun and GameMode's hooks share.
+async fn ewe_game(args: &[&str]) -> Result<Value, String> {
+    ewe_json("ewe-game", args, "game mode failed").await
 }
 
 pub async fn game_status() -> Result<Value, String> {
@@ -1901,6 +1946,41 @@ pub async fn game_status() -> Result<Value, String> {
 
 pub async fn game_set(on: bool) -> Result<Value, String> {
     ewe_game(&[if on { "on" } else { "off" }]).await
+}
+
+/// Quiet power limits (`[system.power] limits`): `ewe-power status` —
+/// `{ok, supported, reason, on, mode, mechanism, profile, base_w, pl1_w,
+/// pl2_w, firmware_pl1_w, firmware_pl2_w, laptop}`; null on an ewe without it.
+pub async fn power_limits() -> Result<Value, String> {
+    ewe_json(
+        "ewe-power",
+        &["status"],
+        "the power limits could not be read",
+    )
+    .await
+}
+
+/// `ewe-power set auto|off`. The tool writes ewe.conf through ewe-conf
+/// itself and tells the system side, so this never calls ewe-conf for it.
+/// Its answer comes back as it is, `{"ok": false, "code": …}` included: a
+/// `not-applied` set was SAVED but the system side refused it, and the page
+/// says so in plain words (and reads the state again) rather than only
+/// showing the tool's error.
+pub async fn set_power_limits(on: bool) -> Result<Value, String> {
+    let Some(bin) = ewe_tool("ewe-power") else {
+        return Ok(Value::Null);
+    };
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        Command::new(bin)
+            .args(["set", if on { "auto" } else { "off" }])
+            .stdin(Stdio::null())
+            .output(),
+    )
+    .await
+    .map_err(|_| "ewe-power did not answer".to_string())?
+    .map_err(estr)?;
+    serde_json::from_slice(&out.stdout).map_err(|_| "ewe-power gave no answer".to_string())
 }
 
 /// Charge ceiling: the kernel attribute is group-writable only when the udev
@@ -3683,5 +3763,24 @@ mod ime_tests {
         assert!(!valid_im("x;rm -rf /"));
         assert!(!valid_im("../etc"));
         assert!(!valid_im(&"a".repeat(65)));
+    }
+}
+
+#[cfg(test)]
+mod conf_get_tests {
+    use super::conf_value;
+    use serde_json::json;
+
+    #[test]
+    fn what_ewe_conf_get_prints_is_read_back_as_a_value() {
+        // a table prints as JSON, a string bare, numbers and booleans as JSON
+        assert_eq!(
+            conf_value("{\"level\": \"auto\", \"fps_cap\": 60}\n"),
+            json!({ "level": "auto", "fps_cap": 60 })
+        );
+        assert_eq!(conf_value("auto\n"), json!("auto"));
+        assert_eq!(conf_value("DP-1"), json!("DP-1"));
+        assert_eq!(conf_value("60\n"), json!(60));
+        assert_eq!(conf_value("false\n"), json!(false));
     }
 }

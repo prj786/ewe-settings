@@ -131,6 +131,14 @@ changes.
 | `power-end` | Power | Power scrolled to its end: Performance, Gaming, On battery |
 | `power-game-on` | Power | Power: game mode on (Ultra, while a game runs): its steps listed |
 | `power-desktop` | Power | Power on a desktop: no battery, no keyboard light, no power profiles, an ewe without ewe-game |
+| `power-limits` | Power | Power: Performance at the top — the power profile and Quiet power limits on ("Balanced holds the processor at 17 W, like Windows") |
+| `power-gaming` | Power | Power: Gaming at the top — Auto (Balanced on this laptop), Games open on Auto (the 100 Hz desk display), fullscreen, the frame rate cap's advice |
+| `power-gaming-desktop` | Power | Power on a desktop with this ewe: Auto is Ultra, one 165 Hz display with variable refresh, the cap on Auto (no cap needed), no quiet power limits |
+| `power-gaming-old` | Power | Power with an ewe-game from before the display and cap keys and no ewe-power: the Gaming rows it always had |
+| `power-gaming-missing` | Power | Power: quiet power limits this processor cannot take, MangoHud missing (the cap dimmed, why), the chosen display unplugged |
+| `power-gaming-restart` | Power | Power: a cap of 50 chosen while Steam runs — "Restart Steam to start the frame cap", the select still usable |
+| `power-limits-thermald` | Power | Power: Quiet power limits chosen (on) but thermald holds the limits — its reason under the switch, no watts |
+| `power-limits-refused` | Power | Power: Quiet power limits turned off on a computer where polkit refuses the system side — the plain banner, the line "Saved as off, but the system side has not followed yet" |
 | `saver` | Screensaver | Screensaver off (Preview disabled), the idle timeline in words |
 | `saver-on` | Screensaver | Screensaver on after 5 min, Clock, lock 5 min after it starts |
 | `saver-lock` | Screensaver | Screensaver: Require password (straight to the lock screen; Style and Lock after dimmed) |

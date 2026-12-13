@@ -109,7 +109,7 @@ pub async fn write_prefs(patch: Value) -> Result<Value, String> {
     let absorbed = if let Some(bin) = crate::backend::ewe_conf_bin_pub() {
         tokio::process::Command::new(bin)
             .args(["absorb", "--no-hooks", "user-theme"])
-            .arg(cur.to_string())
+            .arg(absorb_payload(&cur, &patch).to_string())
             .output()
             .await
             .map(|o| o.status.success())
@@ -132,6 +132,26 @@ pub async fn write_prefs(patch: Value) -> Result<Value, String> {
     reload_shell().await?;
     poke_sync();
     Ok(cur)
+}
+
+/// What `ewe-conf absorb` gets: the merged snapshot without the game keys
+/// (`gameLevel`, `gameFpsCap`, … ↔ `[desktop.game]`) the patch does not
+/// change. Power → Gaming writes those with `ewe-conf set`; a snapshot read
+/// from disk a moment earlier still holds the old value (or a stale default
+/// "ultra"), and absorbing it would write that back over the new one.
+pub fn absorb_payload(cur: &Value, patch: &Value) -> Value {
+    let mut out = cur.clone();
+    if let Some(o) = out.as_object_mut() {
+        o.retain(|k, _| !is_game_key(k) || patch.get(k).is_some());
+    }
+    out
+}
+
+/// A user-theme.json key ewe-conf maps to `[desktop.game]`.
+fn is_game_key(k: &str) -> bool {
+    k.strip_prefix("game")
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c.is_ascii_uppercase())
 }
 
 /// The parent pid from a `/proc/<pid>/stat` line. The comm field is in
@@ -265,6 +285,26 @@ pub async fn shell_running() -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_absorb_never_carries_game_keys_it_was_not_asked_to_change() {
+        let cur = serde_json::json!({ "accent": "#eeb407", "lidDockedSuspend": true,
+            "gameLevel": "ultra", "gameAuto": true, "gameFpsCap": 60, "gameDisplay": "DP-1",
+            "gamer": 1 });
+        // an unrelated change: the game keys stay out (ewe.conf keeps its own)
+        assert_eq!(
+            absorb_payload(&cur, &serde_json::json!({ "lidDockedSuspend": true })),
+            serde_json::json!({ "accent": "#eeb407", "lidDockedSuspend": true, "gamer": 1 })
+        );
+        // a game key the patch sets goes through
+        assert_eq!(
+            absorb_payload(&cur, &serde_json::json!({ "gameAuto": true }))["gameAuto"],
+            serde_json::json!(true)
+        );
+        assert!(absorb_payload(&cur, &serde_json::json!({}))
+            .get("gameLevel")
+            .is_none());
+    }
 
     #[test]
     fn ppid_from_stat_reads_the_fourth_field() {

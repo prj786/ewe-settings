@@ -22,7 +22,7 @@ use ewe_settings::pages::PageId;
 use ewe_settings::parts::found_id;
 
 /// Every command that changes something, any page's.
-const WRITES: [&str; 40] = [
+const WRITES: [&str; 41] = [
     "set_conf",
     "write_prefs",
     "write_config",
@@ -55,6 +55,7 @@ const WRITES: [&str; 40] = [
     "set_charge_limit",
     "set_kbd_backlight",
     "game_set",
+    "set_power_limits",
     "restart_hypridle",
     "mime_set_default",
     "set_timezone",

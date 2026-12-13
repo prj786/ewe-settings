@@ -554,6 +554,12 @@ const POWER: &[Row] = &[
         "Performance",
         "performance balanced power saver",
     ),
+    r(
+        "power",
+        "Quiet power limits",
+        "Performance",
+        "watts pl1 tdp fan noise loud hot laptop processor cpu intel",
+    ),
     r("power", "Low power mode", "On battery", "battery saver"),
     r(
         "power",
@@ -565,7 +571,7 @@ const POWER: &[Row] = &[
         "power",
         "Game mode level",
         "Gaming",
-        "ultra balanced game gaming fps performance",
+        "auto ultra balanced game gaming fps performance",
     ),
     r(
         "power",
@@ -578,6 +584,24 @@ const POWER: &[Row] = &[
         "Close background apps",
         "Gaming",
         "game kill processes memory ram ultra",
+    ),
+    r(
+        "power",
+        "Games open on",
+        "Gaming",
+        "game gaming display monitor screen external steam",
+    ),
+    r(
+        "power",
+        "Open games fullscreen",
+        "Gaming",
+        "game gaming full screen display",
+    ),
+    r(
+        "power",
+        "Frame rate cap",
+        "Gaming",
+        "fps frames limit mangohud vrr refresh hz stutter tearing smooth game gaming",
     ),
 ];
 
@@ -944,5 +968,43 @@ mod tests {
         );
         assert!(find("   ", 40).is_empty());
         assert!(find("zzzz", 40).is_empty());
+    }
+
+    #[test]
+    fn the_gaming_rows_are_found_by_their_words() {
+        let top = |q: &str| find(q, 40).first().map(|e| e.key.clone());
+        let all = |q: &str| {
+            find(q, 40)
+                .iter()
+                .map(|e| e.key.clone())
+                .collect::<Vec<_>>()
+        };
+        // "fps" ties with Displays' Refresh rate, which comes first in the index
+        assert!(all("fps").contains(&"power:Gaming:Frame rate cap".to_string()));
+        assert_eq!(
+            top("mangohud").as_deref(),
+            Some("power:Gaming:Frame rate cap")
+        );
+        assert_eq!(
+            top("frame rate").as_deref(),
+            Some("power:Gaming:Frame rate cap")
+        );
+        assert_eq!(
+            top("fullscreen").as_deref(),
+            Some("power:Gaming:Open games fullscreen")
+        );
+        assert_eq!(
+            top("games open").as_deref(),
+            Some("power:Gaming:Games open on")
+        );
+        assert_eq!(
+            top("watts").as_deref(),
+            Some("power:Performance:Quiet power limits")
+        );
+        assert_eq!(
+            top("quiet power").as_deref(),
+            Some("power:Performance:Quiet power limits")
+        );
+        assert!(all("fan").contains(&"power:Performance:Quiet power limits".to_string()));
     }
 }

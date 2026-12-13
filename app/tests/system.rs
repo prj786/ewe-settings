@@ -559,7 +559,7 @@ fn the_user_page_shows_the_account_read_only() {
         "~/Nextcloud",
         "3 upcoming events",
         "Up to date",
-        "From “emoh”, Oct 10, 1:00 PM",
+        "From “studio”, Oct 10, 1:00 PM",
         "Oct 10, 1:00 PM",
         "Not added",
         "Not connected",

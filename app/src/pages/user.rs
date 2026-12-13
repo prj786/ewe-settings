@@ -1005,7 +1005,7 @@ pub fn demo(d: &crate::demo::Demo, cmd: &str, args: &Value) -> Option<Result<Val
                 "syncState": if conflict { "error" } else { "idle" }, "syncConflict": conflict,
                 "syncError": if conflict { "The copy in your account was saved by this computer but is not the one it last synced — push anyway to replace it, or restore it. Open ewe-sync to decide." } else { "" },
                 "inSync": !conflict, "lastSync": "2026-10-10T09:00:00Z", "localSyncedAt": "2026-10-10T09:00:00Z",
-                "autoSync": true, "remoteMachine": "emoh", "remoteModified": "2026-10-10T09:00:00Z",
+                "autoSync": true, "remoteMachine": "studio", "remoteModified": "2026-10-10T09:00:00Z",
                 "filesMounted": true, "filesPath": "~/Nextcloud", "calState": "ok", "eventCount": 3
             });
             if has("user_face") {

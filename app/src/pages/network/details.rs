@@ -15,10 +15,10 @@ use ewe::prelude::*;
 use ewe::widget::{Sheet, button, sheet, switch, text_field};
 use settings_core::net::{ConnDetails, ConnForm, DNS_PRESETS, METHODS};
 
-use super::look::{form, kv, sheet_row};
+use super::look::form;
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{self, alert, group, seg};
+use crate::parts::{self, alert, fact, group, row_of, seg, sheet_row};
 
 /// The sheet's state. `uuid` is the profile on show ("" — the sheet is
 /// closed); what was read stays until the next opening reads again.
@@ -255,7 +255,7 @@ fn body<'a>(d: &'a ConnDetails, f: &'a ConnForm, cx: &'a Cx) -> Vec<Element<'a, 
             .row(parts::row_of("").sub("Not connected. Changes apply the next time it connects."));
     } else {
         for (k, v) in d.now() {
-            now = now.row(kv(k, v, true));
+            now = now.row(row_of(k).trail(fact(v, "", true)));
         }
     }
 

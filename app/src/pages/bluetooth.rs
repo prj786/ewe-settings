@@ -22,11 +22,10 @@ use serde_json::{Value, json};
 use settings_core::flow::Tone as Said;
 use settings_core::net::{BtStatus, Device, SCAN_SECS, signal};
 
-use super::network::look::{busy_button, lead_row};
 use super::{Layers, PageMsg};
 use crate::app::{Message, after};
 use crate::cx::{Cx, Ran};
-use crate::parts::{alert, group, page, row_of, toggle_row};
+use crate::parts::{alert, busy_button, glyph, group, lead_row, page, row_of, toggle_row};
 
 /// Whose discovery the page is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -379,8 +378,8 @@ fn my_devices<'a>(st: &'a State, s: &'a BtStatus, cx: &'a Cx) -> Element<'a, Mes
     for d in s.paired() {
         any = true;
         let busy = st.busy == d.address;
-        let mut r = lead_row(d.glyph(), d.name.clone())
-            .sub(d.paired_desc(busy))
+        let mut r = lead_row(glyph(d.glyph()), d.name.clone())
+            .sub(d.paired_desc(busy).unwrap_or_default())
             .active(d.connected);
         if d.connected {
             r = r.trail(badge("Connected").tone(Tone::Success));
@@ -444,8 +443,8 @@ fn nearby<'a>(st: &'a State, s: &'a BtStatus, cx: &'a Cx) -> Element<'a, Message
             .size(ControlSize::Sm)
             .on_press_maybe(st.busy.is_empty().then(|| m(Msg::Pair(d.address.clone()))));
         g = g.block(
-            lead_row(d.glyph(), d.name.clone())
-                .sub(Some(sub))
+            lead_row(glyph(d.glyph()), d.name.clone())
+                .sub(sub)
                 .trail(pair)
                 .view(),
         );

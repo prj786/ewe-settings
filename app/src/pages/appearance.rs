@@ -28,7 +28,7 @@ use crate::app::Message;
 use crate::cx::{self, Cx, Ran};
 use crate::grid::fill_grid;
 use crate::parts::{
-    self, Choice, SliderHold, alert, group, page, row_of, seg, slider_row, toggle_row,
+    self, Choice, Range, SliderHold, alert, group, page, row_of, seg, slider_row, toggle_row,
 };
 use crate::style;
 
@@ -166,7 +166,7 @@ pub enum Msg {
     CustomClose,
     Conf(&'static str, Value),
     GlassToggle,
-    GlassMoved(f32),
+    GlassMoved(f64),
     GlassReleased,
     Tint(bool),
     AppBlur,
@@ -451,7 +451,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 st,
                 cx,
                 "desktop.theme.bar_opacity",
-                settings_core::js::num_json(look::glass_write(f64::from(v))),
+                settings_core::js::num_json(look::glass_write(v)),
             ),
             None => Task::none(),
         },
@@ -597,7 +597,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                     tasks.push(ewe::iced::clipboard::write(y));
                 }
             }
-            st.glass.settle(look::glass_pct(&cx.input()) as f32);
+            st.glass.settle(look::glass_pct(&cx.input()));
             remember_glass(st, cx);
             Task::batch(tasks)
         }
@@ -724,14 +724,17 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         |_| m(Msg::GlassToggle),
     ));
     if glass_pct < 100.0 {
-        let shown = st.glass.shown(glass_pct as f32, 1.0);
         glass = glass.row(
             slider_row(
                 "Opacity",
-                shown,
-                GLASS_MIN as f32..=99.0,
-                1.0,
-                "%",
+                &st.glass,
+                glass_pct,
+                Range {
+                    from: GLASS_MIN,
+                    to: 99.0,
+                    step: 1.0,
+                    unit: "%",
+                },
                 busy || !solid_by.is_empty(),
                 |v| m(Msg::GlassMoved(v)),
                 m(Msg::GlassReleased),

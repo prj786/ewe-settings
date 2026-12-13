@@ -10,7 +10,6 @@
 //! way a region writes them, the clock).
 
 pub mod intl;
-pub mod kit;
 
 use ewe::prelude::*;
 use ewe::theme::Text as TextClass;
@@ -21,7 +20,7 @@ use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::Cx;
 use crate::parts::{group, page, row_of};
-use kit::{kv, kv_hint, value};
+use crate::parts::{kv, kv_hint, words};
 
 #[derive(Default)]
 pub struct State {
@@ -245,7 +244,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         for (label, key, sub) in SERVICES {
             let state = str_of(d, key);
             let running = state == "active";
-            let words = if running {
+            let said = if running {
                 "Running"
             } else if !state.is_empty() {
                 "Not running"
@@ -260,7 +259,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             health = health.row(
                 row_of(label)
                     .sub(sub)
-                    .trail(value(words))
+                    .trail(words(said))
                     .trail(icon(glyph).size(IconSize::Md).class(TextClass::Tone(tone))),
             );
         }

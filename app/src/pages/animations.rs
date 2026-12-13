@@ -22,7 +22,7 @@ use crate::app::Message;
 use crate::cx::{Cx, Ran};
 use crate::grid::fill_grid;
 use crate::parts::{
-    SliderHold, choices, group, page, row_of, seg, select_row, slider_row, toggle_row,
+    Range, SliderHold, choices, group, page, row_of, seg, select_row, slider_row, toggle_row,
 };
 use crate::style;
 
@@ -51,9 +51,9 @@ pub enum Msg {
     Leaf(&'static str, Val),
     /// A Fine-tune row folded or unfolded.
     Fold(&'static str),
-    DurMoved(&'static str, f32),
+    DurMoved(&'static str, f64),
     DurReleased(&'static str),
-    PctMoved(&'static str, f32),
+    PctMoved(&'static str, f64),
     PctReleased(&'static str),
     Ran(Box<Ran>),
 }
@@ -111,7 +111,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Some(v) => run(
                 st,
                 cx,
-                Msg::Leaf(leaf, Val::from_pairs([("ms", Val::Num(f64::from(v)))])),
+                Msg::Leaf(leaf, Val::from_pairs([("ms", Val::Num(v))])),
             ),
             None => Task::none(),
         },
@@ -123,7 +123,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Some(v) => run(
                 st,
                 cx,
-                Msg::Leaf(leaf, Val::from_pairs([("pct", Val::Num(f64::from(v)))])),
+                Msg::Leaf(leaf, Val::from_pairs([("pct", Val::Num(v))])),
             ),
             None => Task::none(),
         },
@@ -140,7 +140,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                     let num = |k: &str| {
                         a.and_then(|a| a.get(k))
                             .map(Val::to_number)
-                            .unwrap_or(f64::NAN) as f32
+                            .unwrap_or(f64::NAN)
                     };
                     if let Some(h) = st.dur.get_mut(l.leaf) {
                         h.settle(num("ms"));
@@ -291,20 +291,19 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         );
         if opened && leaf_on && all_on {
             let a = a.expect("an animation that is on has its keys");
-            let num = |k: &str| a.get(k).map(Val::to_number).unwrap_or(f64::NAN) as f32;
-            let dur = st
-                .dur
-                .get(leaf)
-                .copied()
-                .unwrap_or_default()
-                .shown(num("ms"), 20.0);
+            let num = |k: &str| a.get(k).map(Val::to_number).unwrap_or(f64::NAN);
+            let dur = st.dur.get(leaf).copied().unwrap_or_default();
             fine = fine.row(
                 slider_row(
                     "Duration",
-                    dur,
-                    80.0..=800.0,
-                    20.0,
-                    " ms",
+                    &dur,
+                    num("ms"),
+                    Range {
+                        from: 80.0,
+                        to: 800.0,
+                        step: 20.0,
+                        unit: " ms",
+                    },
                     busy,
                     move |v| m(Msg::DurMoved(leaf, v)),
                     m(Msg::DurReleased(leaf)),
@@ -337,20 +336,19 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 );
             }
             if style == "popin" {
-                let pct = js::or_nullish(a.get("pct"), Val::Num(88.0)).to_number() as f32;
-                let pct = st
-                    .pct
-                    .get(leaf)
-                    .copied()
-                    .unwrap_or_default()
-                    .shown(pct, 1.0);
+                let pct = js::or_nullish(a.get("pct"), Val::Num(88.0)).to_number();
+                let hold = st.pct.get(leaf).copied().unwrap_or_default();
                 fine = fine.row(
                     slider_row(
                         "Pop-in scale",
+                        &hold,
                         pct,
-                        60.0..=98.0,
-                        1.0,
-                        "%",
+                        Range {
+                            from: 60.0,
+                            to: 98.0,
+                            step: 1.0,
+                            unit: "%",
+                        },
                         busy,
                         move |v| m(Msg::PctMoved(leaf, v)),
                         m(Msg::PctReleased(leaf)),

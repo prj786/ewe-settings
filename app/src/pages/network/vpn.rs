@@ -12,13 +12,13 @@ use std::path::PathBuf;
 use ewe::dialog::{FileFilter, OpenRequest};
 use ewe::iced::widget::{row, space};
 use ewe::prelude::*;
-use ewe::widget::{Sheet, button, select, sheet, text_field};
+use ewe::widget::{Sheet, button, sheet, text_field};
 use settings_core::net::VPN_KINDS;
 
 use super::look::{Secret, error_line, form, helper};
 use super::{Msg, m};
 use crate::app::Message;
-use crate::parts::Choice;
+use crate::parts::{Choice, select};
 
 /// The User name field of the credentials form (it takes the focus).
 pub const CRED_USER: &str = "net-cred-user";
@@ -122,28 +122,6 @@ impl Add {
     }
 }
 
-/// `.select-trigger`: the trigger as wide as the value it shows (at least
-/// `4 × control-md`, at most `10 ×`) — iced's pick list at `Shrink` takes
-/// its widest option instead, so the width is the value's, measured, plus
-/// what the pick list adds around a label (its handle and padding).
-fn trigger_width(label: &str) -> f32 {
-    use ewe::iced::advanced::text::{self as core_text, Paragraph as _};
-    let s = ewe::theme::tokens().size;
-    let f = ControlSize::Md.field();
-    let p = <ewe::Renderer as core_text::Renderer>::Paragraph::with_text(core_text::Text {
-        content: label,
-        bounds: ewe::iced::Size::INFINITE,
-        size: ewe::iced::Pixels(f.font_size),
-        line_height: core_text::LineHeight::Absolute(ewe::iced::Pixels(f.line_height)),
-        font: ewe::font::SANS,
-        align_x: core_text::Alignment::Default,
-        align_y: ewe::iced::alignment::Vertical::Center,
-        shaping: core_text::Shaping::Advanced,
-        wrapping: core_text::Wrapping::None,
-    });
-    (p.min_width() + f.font_size + 3.0 * f.padding_x).clamp(4.0 * s.control_md, 10.0 * s.control_md)
-}
-
 /// The form under a VPN that needs its credentials once.
 pub fn cred_form<'a>(c: &'a Cred, busy: bool) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
@@ -205,12 +183,7 @@ pub fn add_sheet<'a>(a: &'a Add) -> Sheet<'a, Message> {
             label: l.to_string(),
         })
         .collect();
-    let current = kinds.iter().find(|k| k.value == a.kind).cloned();
-    let width = trigger_width(current.as_ref().map_or("", |c| c.label.as_str()));
-    let kind = select(kinds, current)
-        .label("Type")
-        .width(width)
-        .on_change(|c: Choice| m(Msg::AddKind(c.value)));
+    let kind = select(kinds, &a.kind, |v| m(Msg::AddKind(v))).label("Type");
     let mut items: Vec<Element<'a, Message>> = vec![kind.into()];
     let with_submit = |f: ewe::widget::TextField<'a, Message>| match &submit {
         Some(sm) => f.on_submit(sm.clone()),

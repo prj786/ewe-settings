@@ -30,12 +30,12 @@ use settings_core::flow::Tone as Said;
 use settings_core::js;
 use settings_core::net::{Conn, NetStatus, Wifi, bars, wants_credentials};
 
-use self::look::{Secret, kv, lead_row};
+use self::look::Secret;
 use self::vpn::{Add, Cred};
 use super::{Layers, PageMsg};
 use crate::app::{Message, after};
 use crate::cx::{Addons, Cx, Ran};
-use crate::parts::{self, group, page, row_of, toggle_row};
+use crate::parts::{self, glyph, group, kv, kv_mono, lead_row, page, row_of, toggle_row};
 
 /// The password field under a network being joined (it takes the focus).
 pub const PASSWORD: &str = "net-wifi-password";
@@ -615,14 +615,14 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             let mut active = group("Active connections").first(take_first());
             let mut any = false;
             for c in s.listed_active() {
-                active = active.row(kv(c.name.clone(), c.value(), false));
+                active = active.row(kv(c.name.clone(), c.value()));
                 any = true;
             }
             if !any {
                 active = active.row(row_of("").sub("Nothing connected."));
             }
             for ip in &s.ips {
-                active = active.row(kv("IP address", ip.clone(), true));
+                active = active.row(kv_mono("IP address", ip.clone()));
             }
             blocks.push(active.view(cx));
             blocks.push(saved_group(st, cx));
@@ -631,7 +631,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             if !s.ssh_hosts.is_empty() {
                 let mut g = group("SSH hosts").desc("Computers you've set up to reach over SSH.");
                 for (i, h) in s.ssh_hosts.iter().enumerate() {
-                    let r = lead_row("terminal", h.clone()).mono(true).view();
+                    let r = lead_row(glyph("terminal"), h.clone()).mono(true).view();
                     g = if i == 0 {
                         g.setting("SSH hosts", r)
                     } else {
@@ -791,8 +791,8 @@ fn saved_group<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     }
     for c in &st.conns {
         g = g.block(
-            lead_row(c.glyph(), c.name.clone())
-                .sub(Some(c.sub()))
+            lead_row(glyph(c.glyph()), c.name.clone())
+                .sub(c.sub())
                 .trail(
                     icon("chevron-right")
                         .px(s.icon_md)

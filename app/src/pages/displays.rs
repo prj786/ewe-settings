@@ -16,10 +16,10 @@
 use std::time::{Duration, Instant};
 
 use ewe::iced::widget::canvas::{self, Action, Geometry};
-use ewe::iced::widget::{Column, Stack, column, container, pin, responsive, text};
+use ewe::iced::widget::{Column, Stack, column, container, pin, responsive};
 use ewe::iced::{Event, Pixels, Point, Rectangle, Renderer, Size, mouse};
 use ewe::prelude::*;
-use ewe::theme::{Container, Text as TextClass, Theme, bg, outline};
+use ewe::theme::{Container, Theme, bg, outline};
 use ewe::widget::{Dialog, RevertCountdown, badge, button, dialog, tooltip};
 use serde_json::{Value, json};
 use settings_core::api::Api;
@@ -30,11 +30,12 @@ use settings_core::hypr::displays::{
 };
 use settings_core::js::{self, Val};
 
-use super::startup::kit::empty;
 use super::{Layers, PageMsg};
 use crate::app::{Message, after};
 use crate::cx::{Cx, Ran};
-use crate::parts::{Choice, group, page, page_action, row_of, seg, select_row, toggle_row};
+use crate::parts::{
+    Choice, empty, group, kv_mono, mono_xs, page, page_action, row_of, seg, select_row, toggle_row,
+};
 
 /// display-profiles.json.
 pub const PROFILES: &str = "quickshell/display-profiles.json";
@@ -1104,7 +1105,7 @@ fn arrangement<'a>(st: &'a State, act: Vec<Val>) -> Element<'a, Message> {
                         )
                         .padding(Padding::from([0.0, s.space_xs])),
                     )
-                    .push(super::startup::kit::mono_xs(res))
+                    .push(mono_xs(res))
                     .align_x(Alignment::Center),
             )
             .center_x(r.pw as f32)
@@ -1167,19 +1168,6 @@ fn enc(v: Option<&Val>) -> String {
         None | Some(Val::Null) => String::new(),
         Some(v) => v.to_js_string(),
     }
-}
-
-/// A KV row (KV.svelte, `mono`): the value in `text-secondary`, Geist Mono.
-fn kv_row<'a>(k: &'a str, v: String) -> crate::parts::Row<'a> {
-    let s = ewe::theme::tokens().size;
-    row_of(k).trail(
-        text(v)
-            .size(s.font_s)
-            .line_height(Pixels(s.line_s))
-            .font(ewe::font::MONO)
-            .wrapping(text::Wrapping::None)
-            .class(TextClass::Secondary),
-    )
 }
 
 fn display_group<'a>(
@@ -1362,7 +1350,7 @@ fn display_group<'a>(
             .sub("Arranging starts from it, at the top left")
             .trail(primary),
     );
-    g = g.row(kv_row(
+    g = g.row(kv_mono(
         "Position",
         format!("{}, {}", str_of(sp, "x"), str_of(sp, "y")),
     ));

@@ -14,7 +14,7 @@ use super::shortcuts::take_addons;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{SliderHold, group, page, row_of, seg, slider_row, toggle_row};
+use crate::parts::{Range, SliderHold, group, page, row_of, seg, slider_row, toggle_row};
 
 /// `layoutModes`: id, label, what it does.
 pub const LAYOUT_MODES: [(&str, &str, &str); 4] = [
@@ -106,9 +106,9 @@ pub enum Msg {
     Addons(Result<Value, String>),
     Tiling(bool),
     Mode(&'static str),
-    ColumnMoved(f32),
+    ColumnMoved(f64),
     ColumnReleased,
-    GapMoved(Gap, f32),
+    GapMoved(Gap, f64),
     GapReleased(Gap),
     /// `setPrefs(patch)`.
     Prefs(Value),
@@ -178,10 +178,10 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             }
             let l = cx.stores.layout.clone();
             for g in [Gap::In, Gap::Out, Gap::Border, Gap::Rounding] {
-                st.gaps[g as usize].settle(gap_of(&l, g) as f32);
+                st.gaps[g as usize].settle(gap_of(&l, g));
             }
             st.column
-                .settle(settings_core::js::round(l.column_width * 100.0) as f32);
+                .settle(settings_core::js::round(l.column_width * 100.0));
             Task::none()
         }
         Msg::Addons(r) => {
@@ -205,7 +205,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::ColumnReleased => match st.column.released() {
             Some(v) => {
-                let cw = settings_core::js::round(f64::from(v)) / 100.0;
+                let cw = settings_core::js::round(v) / 100.0;
                 crate::job!(cx, ran, |api, st, fx, out| {
                     overrides::set_column_width(api, st, fx, cw).await?;
                 })
@@ -220,7 +220,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Some(v) => {
                 // `setLayout(patch)`: the store first (at once, as the page's
                 // `layout.update`), then the live apply and the write
-                let v = settings_core::js::round(f64::from(v));
+                let v = settings_core::js::round(v);
                 let mut l = cx.stores.layout.clone();
                 match g {
                     Gap::In => l.gaps_in = v,
@@ -310,16 +310,17 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 .trail(seg(modes, mode, false, |v| m(Msg::Mode(v)))),
         );
     if l.mode == "scrolling" {
-        let cw = st
-            .column
-            .shown(settings_core::js::round(l.column_width * 100.0) as f32, 1.0);
         windows = windows.row(
             slider_row(
                 "Column width",
-                cw,
-                20.0..=100.0,
-                1.0,
-                "%",
+                &st.column,
+                settings_core::js::round(l.column_width * 100.0),
+                Range {
+                    from: 20.0,
+                    to: 100.0,
+                    step: 1.0,
+                    unit: "%",
+                },
                 false,
                 |v| m(Msg::ColumnMoved(v)),
                 m(Msg::ColumnReleased),
@@ -328,14 +329,17 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         );
     }
 
-    let gap_row = |g: Gap, label: &'static str, sub: &'static str, max: f32| {
-        let shown = st.gaps[g as usize].shown(gap_of(l, g) as f32, 1.0);
+    let gap_row = |g: Gap, label: &'static str, sub: &'static str, max: f64| {
         slider_row(
             label,
-            shown,
-            0.0..=max,
-            1.0,
-            " px",
+            &st.gaps[g as usize],
+            gap_of(l, g),
+            Range {
+                from: 0.0,
+                to: max,
+                step: 1.0,
+                unit: " px",
+            },
             false,
             move |v| m(Msg::GapMoved(g, v)),
             m(Msg::GapReleased(g)),

@@ -15,11 +15,10 @@ use ewe::prelude::*;
 use serde_json::Value;
 use settings_core::hypr::apps::{APP_CATS, app_cat};
 
-use super::system::kit::{select_row, value};
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{Choice, group, page, row_of};
+use crate::parts::{Choice, group, page, row_of, select_row, words};
 
 /// What the reads brought back.
 #[derive(Debug, Clone, Default)]
@@ -234,11 +233,11 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         let label = label.as_str();
         let key = c.key;
         let row = if !st.loaded {
-            row_of(label).trail(value("…"))
+            row_of(label).trail(words("…"))
         } else {
             let opts = st.options_for(key);
             if opts.is_empty() {
-                row_of(label).trail(value("None installed"))
+                row_of(label).trail(words("None installed"))
             } else {
                 let cur = st.defaults.get(key).cloned().unwrap_or_default();
                 select_row(label, opts, &cur, false, move |v| m(Msg::Set(key, v)))

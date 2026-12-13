@@ -27,11 +27,10 @@ use serde_json::{Value, json};
 use settings_core::flow::Tone as Said;
 
 use super::system::intl;
-use super::system::kit::{Shape, face, face_source, kv, letter, storage};
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{group, page, row_of, seg};
+use crate::parts::{Shape, face, face_source, group, kv, letter, meter, page, row_of, seg};
 
 #[derive(Default)]
 pub struct State {
@@ -756,7 +755,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                     container(
                         row![
                             space().width(1).height(s.control_xl - 2.0 * pad),
-                            storage("Storage", figure, pct as f32)
+                            meter("Storage", figure, pct as f32)
                         ]
                         .align_y(Alignment::Start),
                     )

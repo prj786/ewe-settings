@@ -6,20 +6,22 @@
 //! back end sends `ewe-conf set desktop.window_rules`, which regenerates
 //! windowrules.lua), then `hyprctl reload`. Rules apply when a window opens.
 
-use ewe::iced::widget::{Column, Stack, button as iced_button, container, row, text, text_input};
+use ewe::iced::widget::{Column, button as iced_button, container, row, text, text_input};
 use ewe::iced::{Pixels, Shadow, widget::Id};
 use ewe::prelude::*;
-use ewe::theme::{Button, Container, Text as TextClass, TextField, Theme, bg, color, outline};
-use ewe::widget::{MenuAt, menu, menu_at, menu_item, sheet};
+use ewe::theme::{Button, Container, Text as TextClass, TextField, Theme, color, outline};
+use ewe::widget::sheet;
 use serde_json::Value;
 use settings_core::js::{self, Val};
 
-use super::startup::kit::{Pick, add_button, danger_x, empty, mono_xs, pick_field_id, pick_list};
 use super::startup::parse_list;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{group, page, page_action};
+use crate::parts::{
+    Choice, Pick, add_button, choices, danger_x, empty, group, menu_select, mono_xs, page,
+    page_action, pick_field_id, pick_list,
+};
 
 /// The file this page keeps.
 pub const FILE: &str = "quickshell/window-rules.json";
@@ -329,119 +331,41 @@ fn trigger_id(i: usize, w: Which) -> Id {
     ))
 }
 
-/// `.select-trigger` (SelectRow's box): the Text field box, its value, a
-/// chevron pointing up while the list is open; at least 4 × control-md wide.
-fn trigger<'a>(label: String, open: bool, on: Message) -> Element<'a, Message> {
-    let t = ewe::theme::tokens();
-    let s = &t.size;
-    // the value, with room kept for the chevron (drawn over the box's right
-    // end: a box held to its minimum width packs its content at the start)
-    let face = container(
-        ewe::widget::ellipsis(label)
-            .size(s.font_md)
-            .line_height(Pixels(s.line_md))
-            .font(ewe::font::SANS),
-    )
-    .center_y(Length::Fill);
-    let b = iced_button(face)
-        .padding(Padding {
-            top: 0.0,
-            bottom: 0.0,
-            left: s.space_s,
-            right: s.space_s + s.space_xs + s.icon_md,
-        })
-        .height(s.control_md)
-        .on_press(on)
-        .class(Button::custom(move |th: &Theme, status| {
-            let tk = th.tokens();
-            let c = &tk.color;
-            let line = match status {
-                _ if open => c.focus_ring,
-                ewe::iced::widget::button::Status::Hovered => c.text_muted,
-                _ => c.border_strong,
-            };
-            ewe::iced::widget::button::Style {
-                background: Some(bg(c.surface_sunken)),
-                text_color: color(c.text_primary),
-                border: outline(line, tk.shape.field_border_width, tk.shape.primary),
-                shadow: Shadow::default(),
-                snap: true,
-            }
-        }));
-    let chevron = container(
-        icon(if open { "chevron-up" } else { "chevron-down" })
-            .px(s.icon_md)
-            .class(TextClass::Secondary),
-    )
-    .padding(Padding {
-        right: s.space_s,
-        ..Padding::ZERO
-    })
-    .align_right(Length::Fill)
-    .center_y(Length::Fill);
-    ewe::widget::bounded(Stack::new().push(b).push(chevron))
-        .min_width(4.0 * s.control_md)
-        .max_width(10.0 * s.control_md)
-        .into()
-}
-
 /// One of a rule's two selects, its list (a menu with the chosen one
 /// checked) under it while open.
 fn select_of<'a>(st: &'a State, i: usize, w: Which, r: &Val) -> Element<'a, Message> {
-    let s = ewe::theme::tokens().size;
     let open = st.menu == Some((i, w));
-    let (label, items) = match w {
-        Which::Workspace => {
-            let cur = ws_of(r);
-            let all = workspaces();
-            let label = all
-                .iter()
-                .find(|(v, _)| v.to_string() == cur)
-                .map_or_else(|| "Any".to_string(), |(_, l)| l.clone());
-            let items: Vec<_> = all
+    let (options, cur, none): (Vec<Choice>, String, &str) = match w {
+        Which::Workspace => (
+            workspaces()
                 .into_iter()
-                .map(|(v, l)| {
-                    menu_item(l)
-                        .checked(v.to_string() == cur)
-                        .on_press(m(Msg::Workspace(i, v)))
+                .map(|(v, l)| Choice {
+                    value: v.to_string(),
+                    label: l,
                 })
-                .collect();
-            (label, items)
-        }
-        Which::Mode => {
-            let cur = mode_of(r);
-            let label = MODES
-                .iter()
-                .find(|(v, _)| *v == cur)
-                .map_or("As usual", |(_, l)| l)
-                .to_string();
-            let items: Vec<_> = MODES
-                .iter()
-                .map(|(v, l)| {
-                    menu_item(*l)
-                        .checked(*v == cur)
-                        .on_press(m(Msg::Mode(i, v)))
-                })
-                .collect();
-            (label, items)
-        }
+                .collect(),
+            ws_of(r),
+            "Any",
+        ),
+        Which::Mode => (choices(&MODES), mode_of(r), "As usual"),
     };
-    let id = trigger_id(i, w);
-    let base = container(trigger(
-        label,
+    let toggle = m(Msg::Menu(if open { None } else { Some((i, w)) }));
+    menu_select(
+        trigger_id(i, w),
+        &options,
+        &cur,
+        none,
         open,
-        m(Msg::Menu(if open { None } else { Some((i, w)) })),
-    ))
-    .id(id.clone());
-    let list = open.then(|| {
-        (
-            MenuAt::Widget(id),
-            menu()
-                .items(items)
-                .width(4.0 * s.control_md + 2.0 * s.space_s),
-        )
-    });
-    menu_at(base, list).on_close(m(Msg::Menu(None))).into()
+        toggle,
+        m(Msg::Menu(None)),
+        move |v| match w {
+            Which::Workspace => m(Msg::Workspace(i, v.parse().unwrap_or(0))),
+            Which::Mode => m(Msg::Mode(
+                i,
+                MODES.iter().find(|(k, _)| *k == v).map_or("", |(k, _)| k),
+            )),
+        },
+    )
 }
 
 /// `.rule-class` at rest: the class in 11px mono, `text-muted`, a 1px edge
@@ -575,17 +499,10 @@ pub fn layers<'a>(st: &'a State, _cx: &'a Cx) -> Layers<'a> {
     let items: Vec<Pick> = candidates(st)
         .into_iter()
         .take(60)
-        .map(|a| Pick {
-            title: a
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
-            trail: a
-                .get("comment")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
+        .enumerate()
+        .map(|(i, a)| {
+            let text = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or_default();
+            Pick::new(text("name"), m(Msg::Pick(i))).trail(text("comment"))
         })
         .collect();
     let list = pick_list(
@@ -595,7 +512,6 @@ pub fn layers<'a>(st: &'a State, _cx: &'a Cx) -> Layers<'a> {
         items,
         |q| m(Msg::Query(q)),
         m(Msg::Query(String::new())),
-        |i| m(Msg::Pick(i)),
     );
     Layers {
         sheet: Some(

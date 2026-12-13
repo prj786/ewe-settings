@@ -1031,3 +1031,58 @@ fn every_row_find_a_setting_names_is_on_its_page() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Review fixes (phase 3)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_late_live_apply_never_writes_the_page_shown_again() {
+    let (tap, core, mut run, mut a) = window(Demo::new(true), Some(Ok(layouts_batch())), None);
+    let overrides = json!({ "logitech-mx-master-3": { "sensitivity": -0.4 } });
+    tap.answer("read_config", Ok(json!(overrides.to_string())));
+    go(&mut a, &core, &mut run, PageId::Input);
+    let old = a.pages.input.seq;
+    // a switch flipped; its `hyprctl eval` answers only after the page was
+    // left and shown again (a fresh state: the defaults, no overrides yet)
+    go(&mut a, &core, &mut run, PageId::Power);
+    go(&mut a, &core, &mut run, PageId::Input);
+    assert_ne!(a.pages.input.seq, old);
+    assert!(a.pages.input.loaded);
+    tap.take();
+    let late = ewe_settings::cx::Ran {
+        data: Some(false),
+        ..Default::default()
+    };
+    run.send(
+        &mut a,
+        &core,
+        inp(input::Msg::Evaluated(old, Box::new(late))),
+    );
+    run.settle(&mut a, &core, SOON);
+    assert!(
+        tap.of("set_conf").is_empty(),
+        "a late answer wrote {:?}",
+        tap.of("set_conf")
+    );
+}
+
+#[test]
+fn overrides_that_cannot_be_read_keep_the_page_from_writing() {
+    let (tap, core, mut run, mut a) = window(Demo::new(true), Some(Ok(layouts_batch())), None);
+    tap.answer("read_config", Err("permission denied".into()));
+    go(&mut a, &core, &mut run, PageId::Input);
+    assert!(
+        !a.pages.input.loaded,
+        "the page went live without its overrides"
+    );
+    assert_eq!(a.cx.error, "permission denied");
+    tap.take();
+    // nothing on screen to press, but a message that still arrives (a key,
+    // a stale click) writes nothing either
+    run.send(&mut a, &core, inp(input::Msg::Numlock));
+    run.settle(&mut a, &core, SOON);
+    assert!(writes(&tap).is_empty(), "wrote {:?}", writes(&tap));
+    let mut ui = test::app(&a, &core);
+    assert!(ui.has_text("Reading the input settings…"));
+}

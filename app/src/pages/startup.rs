@@ -13,11 +13,9 @@ use settings_core::js::{self, Val};
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{group, page, page_action, row_of};
-
-pub mod kit;
-
-use kit::{Pick, add_button, danger_x, empty, pick_field_id, pick_list};
+use crate::parts::{
+    Pick, add_button, danger_x, empty, group, page, page_action, pick_field_id, pick_list, row_of,
+};
 
 /// The file this page keeps.
 pub const FILE: &str = "quickshell/startup-apps.json";
@@ -252,13 +250,10 @@ pub fn layers<'a>(st: &'a State, _cx: &'a Cx) -> Layers<'a> {
     let items: Vec<Pick> = candidates(st)
         .into_iter()
         .take(60)
-        .map(|a| Pick {
-            title: name_of(a),
-            trail: a
-                .get("comment")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string(),
+        .enumerate()
+        .map(|(i, a)| {
+            Pick::new(name_of(a), m(Msg::Pick(i)))
+                .trail(a.get("comment").and_then(Value::as_str).unwrap_or_default())
         })
         .collect();
     let list = pick_list(
@@ -268,7 +263,6 @@ pub fn layers<'a>(st: &'a State, _cx: &'a Cx) -> Layers<'a> {
         items,
         |q| m(Msg::Query(q)),
         m(Msg::Query(String::new())),
-        |i| m(Msg::Pick(i)),
     );
     Layers {
         sheet: Some(sheet("Add an app").push(list).on_close(m(Msg::CloseAdd))),

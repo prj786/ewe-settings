@@ -315,3 +315,81 @@ pub fn swatch_ring() -> Container<'static> {
         }
     })
 }
+
+/// `.select-trigger` drawn by the page ([`crate::parts::menu_select`]): the
+/// Text field box — `surface-sunken`, a 1px `border-strong` edge
+/// (`text-muted` under the pointer, `focus-ring` while its list is open),
+/// `primary` corners.
+pub fn select_trigger(open: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let line = match status {
+            _ if open => c.focus_ring,
+            button::Status::Hovered => c.text_muted,
+            _ => c.border_strong,
+        };
+        button::Style {
+            background: Some(bg(c.surface_sunken)),
+            text_color: color(c.text_primary),
+            border: outline(line, tk.shape.field_border_width, tk.shape.primary),
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    })
+}
+
+/// `.picklist .ewe-row`: nothing at rest, `surface-hover` under the pointer,
+/// `surface-pressed` held, `accent-subtle` when it is the one in use;
+/// `secondary` corners.
+pub fn pick_row(selected: bool) -> Button<'static> {
+    Button::custom(move |t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let fill = match status {
+            button::Status::Pressed => Some(c.surface_pressed),
+            button::Status::Hovered => Some(c.surface_hover),
+            _ if selected => Some(c.accent_subtle),
+            _ => None,
+        };
+        button::Style {
+            background: fill.map(bg),
+            text_color: color(c.text_primary),
+            border: rounded(tk.shape.secondary),
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    })
+}
+
+/// IconBtn.svelte's `danger`: a ghost icon button whose hover is a danger
+/// menu row's — `danger-subtle` with a `danger` glyph; `text-secondary` at
+/// rest; `primary` corners.
+pub fn danger_icon_button() -> Button<'static> {
+    Button::custom(|t: &Theme, status| {
+        let tk = t.tokens();
+        let c = &tk.color;
+        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: hot.then(|| bg(c.danger_subtle)),
+            text_color: color(if hot { c.danger } else { c.text_secondary }),
+            border: outline(Rgba::TRANSPARENT, tk.shape.border_1, tk.shape.primary),
+            shadow: Shadow::default(),
+            snap: true,
+        }
+    })
+}
+
+/// `.ewe-avatar` without a picture: `accent-subtle`, the letter in
+/// `accent-text`, the person's shape (`radius`).
+pub fn letter_avatar(radius: f32) -> Container<'static> {
+    Container::custom(move |t: &Theme| {
+        let c = &t.tokens().color;
+        container::Style {
+            background: Some(bg(c.accent_subtle)),
+            text_color: Some(color(c.accent_text)),
+            border: rounded(radius),
+            ..Default::default()
+        }
+    })
+}

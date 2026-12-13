@@ -8,11 +8,10 @@ use ewe::prelude::*;
 use ewe::widget::kbd;
 use settings_core::hypr::shortcuts::{Line, shortcuts_model};
 
-use super::startup::kit::empty;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Addons, Cx, Ran};
-use crate::parts::{group, page, row_of};
+use crate::parts::{empty, group, page, row_of};
 
 /// The file the page reads.
 pub const FILE: &str = "hypr/SHORTCUTS.md";

@@ -13,9 +13,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ewe::iced::widget::row;
+use ewe::iced::Pixels;
+use ewe::iced::widget::{column, container, row, space, text};
 use ewe::prelude::*;
-use ewe::theme::Text as TextClass;
+use ewe::theme::Container;
 use ewe::widget::{Sheet, button, icon_button};
 use serde_json::{Value, json};
 use settings_core::hypr::input::{
@@ -29,17 +30,15 @@ use settings_core::overrides;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{Choice, choices, group, page, row_of, toggle_row};
+use crate::parts::{
+    Choice, Pick, Range, SliderHold, choices, group, lead_row, page, pick_field_id, pick_list,
+    row_of, select, select_row, slider_row, toggle_row,
+};
 
 pub mod ime;
-pub mod kit;
-
-use kit::{Hold, Pick, Range};
 
 /// The per-device overrides ewe-conf keeps beside input.lua.
 const DEVICES: &str = "quickshell/input-devices.json";
-/// The Add a keyboard layout search field.
-const FIELD: &str = "kb-add-search";
 
 /// The sizes the Mocu cursor draws (ewe-conf refuses others); a size set
 /// from the command line (60, 96) is listed too, so it still shows.
@@ -55,7 +54,8 @@ const CURSOR_SIZES: [(f64, &str); 4] = [
 static OPENED: AtomicU64 = AtomicU64::new(0);
 
 pub struct State {
-    seq: u64,
+    /// Which opening this is (answers of an older one are dropped).
+    pub seq: u64,
     /// The input settings as Hyprland answered (hypr.js' types).
     pub inp: Val,
     /// Hyprland answered (until then: "Reading the input settings…").
@@ -71,11 +71,11 @@ pub struct State {
     pub query: String,
     /// The system's XKB registry, or the curated presets.
     pub presets: Presets,
-    pub rate: Hold,
-    pub delay: Hold,
-    pub sens: Hold,
-    pub scroll: Hold,
-    pub tp_scroll: Hold,
+    pub rate: SliderHold,
+    pub delay: SliderHold,
+    pub sens: SliderHold,
+    pub scroll: SliderHold,
+    pub tp_scroll: SliderHold,
     pub ime: ime::Ime,
 }
 
@@ -93,11 +93,11 @@ impl Default for State {
             show_add: false,
             query: String::new(),
             presets: Presets::default(),
-            rate: Hold::default(),
-            delay: Hold::default(),
-            sens: Hold::default(),
-            scroll: Hold::default(),
-            tp_scroll: Hold::default(),
+            rate: SliderHold::default(),
+            delay: SliderHold::default(),
+            sens: SliderHold::default(),
+            scroll: SliderHold::default(),
+            tp_scroll: SliderHold::default(),
             ime: ime::Ime::default(),
         }
     }
@@ -107,6 +107,9 @@ impl Default for State {
 #[derive(Debug, Clone, Default)]
 pub struct First {
     pub dev: Option<Val>,
+    /// `input-devices.json` could not be read: the page never goes live
+    /// (every write sends the overrides along — sending `{}` would wipe them).
+    pub dev_failed: Option<String>,
     pub inp: Option<Val>,
 }
 
@@ -134,9 +137,11 @@ pub enum Msg {
     Rest(u64, Box<Ran<Rest>>),
     /// The live statement ran: then the whole input goes to ewe-conf
     /// (`true`: the layouts changed, the per-window daemon restarts).
-    Evaluated(Box<Ran<bool>>),
+    /// Tagged with the opening it belongs to: a late answer never writes
+    /// a page shown again (its fresh state holds the defaults).
+    Evaluated(u64, Box<Ran<bool>>),
     /// The persisted write (and the daemon's state, when it was asked).
-    Written(Box<Ran<bool>>),
+    Written(u64, Box<Ran<bool>>),
     /// The per-window daemon switched on or off: its state.
     PerWindowDone(Box<Ran<bool>>),
     Cursor(Box<Ran>),
@@ -181,17 +186,20 @@ pub fn open(st: &mut State, cx: &mut Cx) -> Task<Message> {
         |api, s, fx, out| {
             let mut first = First::default();
             // the overrides FIRST: every write sends them along
-            if let Ok(text) = api.read_config(DEVICES.into()).await {
-                let text = if text.is_empty() {
-                    "{}".to_string()
-                } else {
-                    text
-                };
-                if let Ok(j) = Val::parse(&text)
-                    && matches!(j, Val::Obj(_) | Val::Arr(_))
-                {
-                    first.dev = Some(j);
+            match api.read_config(DEVICES.into()).await {
+                Ok(text) => {
+                    let text = if text.is_empty() {
+                        "{}".to_string()
+                    } else {
+                        text
+                    };
+                    if let Ok(j) = Val::parse(&text)
+                        && matches!(j, Val::Obj(_) | Val::Arr(_))
+                    {
+                        first.dev = Some(j);
+                    }
                 }
+                Err(e) => first.dev_failed = Some(e),
             }
             out.data = Some(first);
             // nothing is written here: opening the page used to persist the live
@@ -239,13 +247,19 @@ fn rest(cx: &Cx, seq: u64) -> Task<Message> {
 /// `applyInput(patch)`: the page holds the change at once; the live
 /// statement runs, then the whole input is persisted.
 fn apply_input(st: &mut State, cx: &Cx, patch: Val, layouts: bool) -> Task<Message> {
+    if !st.loaded {
+        return Task::none();
+    }
     st.inp = Val::spread(&[&st.inp, &patch]);
     let stmt = input_lua(&st.inp);
-    evaluate(cx, stmt, layouts)
+    evaluate(st, cx, stmt, layouts)
 }
 
 /// `applyDevice(name, patch)`: one device's overrides.
 fn apply_device(st: &mut State, cx: &Cx, name: String, patch: Val) -> Task<Message> {
+    if !st.loaded {
+        return Task::none();
+    }
     let old = match st.dev.get(&name) {
         Some(o) if o.truthy() => o.clone(),
         _ => Val::obj(),
@@ -254,34 +268,49 @@ fn apply_device(st: &mut State, cx: &Cx, name: String, patch: Val) -> Task<Messa
     let mut dev = Val::spread(&[&st.dev]);
     dev.set(name.clone(), o.clone());
     st.dev = dev;
-    evaluate(cx, device_lua(&name, &o), false)
+    evaluate(st, cx, device_lua(&name, &o), false)
 }
 
-fn evaluate(cx: &Cx, stmt: String, layouts: bool) -> Task<Message> {
-    crate::job!(cx, |r| m(Msg::Evaluated(Box::new(r))), |api, s, fx, out| {
-        match api.run_evals(vec![stmt]).await {
-            Ok(()) => fx.applied("Applied"),
-            Err(e) => fx.error(e),
+fn evaluate(st: &State, cx: &Cx, stmt: String, layouts: bool) -> Task<Message> {
+    let seq = st.seq;
+    crate::job!(
+        cx,
+        move |r| m(Msg::Evaluated(seq, Box::new(r))),
+        |api, s, fx, out| {
+            match api.run_evals(vec![stmt]).await {
+                Ok(()) => fx.applied("Applied"),
+                Err(e) => fx.error(e),
+            }
+            out.data = Some(layouts);
         }
-        out.data = Some(layouts);
-    })
+    )
 }
 
 /// `writeInputFile()`: `desktop.input` = the input with the overrides, as
 /// the page holds them now; after a layout change the per-window daemon
 /// restarts (it snapshots the layout list at start).
 fn write_input(st: &State, cx: &Cx, layouts: bool) -> Task<Message> {
+    // never the defaults of a page that has not read Hyprland and the
+    // overrides yet
+    if !st.loaded {
+        return Task::none();
+    }
     let mut value = Val::spread(&[&st.inp]);
     value.set("devices", st.dev.clone());
     let value = value.to_value();
-    crate::job!(cx, |r| m(Msg::Written(Box::new(r))), |api, s, fx, out| {
-        if let Err(e) = api.set_conf("desktop.input".into(), value).await {
-            fx.error(e);
+    let seq = st.seq;
+    crate::job!(
+        cx,
+        move |r| m(Msg::Written(seq, Box::new(r))),
+        |api, s, fx, out| {
+            if let Err(e) = api.set_conf("desktop.input".into(), value).await {
+                fx.error(e);
+            }
+            if layouts {
+                out.data = api.per_window_kb("restart".into()).await.ok();
+            }
         }
-        if layouts {
-            out.data = api.per_window_kb("restart".into()).await.ok();
-        }
-    })
+    )
 }
 
 /// `applyLayouts(list)`.
@@ -334,6 +363,12 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             if let Some(d) = first.dev {
                 st.dev = d;
             }
+            if let Some(e) = first.dev_failed {
+                // without the overrides the page cannot write: it stays
+                // "Reading…" and says why (0.27.1 went live with `{}`)
+                cx.fail(e);
+                return Task::none();
+            }
             match first.inp {
                 Some(inp) => {
                     st.inp = inp;
@@ -366,12 +401,24 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             }
             Task::none()
         }
-        Msg::Evaluated(mut r) => {
+        Msg::Evaluated(seq, mut r) => {
             cx.landed(&mut r);
+            if seq != st.seq {
+                return Task::none();
+            }
             let layouts = r.data.unwrap_or(false);
             write_input(st, cx, layouts)
         }
-        Msg::Written(mut r) | Msg::PerWindowDone(mut r) => {
+        Msg::Written(seq, mut r) => {
+            cx.landed(&mut r);
+            if seq == st.seq
+                && let Some(v) = r.data
+            {
+                st.per_window_kb = v;
+            }
+            Task::none()
+        }
+        Msg::PerWindowDone(mut r) => {
             cx.landed(&mut r);
             if let Some(v) = r.data {
                 st.per_window_kb = v;
@@ -389,7 +436,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::OpenAdd => {
             st.query.clear();
             st.show_add = true;
-            ewe::focus::to(FIELD)
+            ewe::focus::to(pick_field_id())
         }
         Msg::CloseAdd => {
             st.show_add = false;
@@ -540,7 +587,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
     }
 }
 
-fn hold(st: &mut State, which: Slider) -> &mut Hold {
+fn hold(st: &mut State, which: Slider) -> &mut SliderHold {
     match which {
         Slider::Rate => &mut st.rate,
         Slider::Delay => &mut st.delay,
@@ -635,10 +682,11 @@ fn layouts<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 label: shown.clone(),
             });
         }
-        let variant =
-            kit::select_box_with(opts, &l.variant, &shown, false, ControlSize::Sm, move |v| {
-                m(Msg::Variant(i, v))
-            });
+        let variant = Element::from(
+            select(opts, &l.variant, move |v| m(Msg::Variant(i, v)))
+                .none(shown)
+                .size(ControlSize::Sm),
+        );
         let btn =
             |glyph: &'static str, label: String, ok: bool, msg: Msg| -> Element<'a, Message> {
                 icon_button(glyph, label)
@@ -662,15 +710,10 @@ fn layouts<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             btn("x", format!("Remove {name}"), n > 1, Msg::Remove(i)),
         ]
         .spacing(s.space_xxs);
-        let el = kit::lead_row(
-            kit::code_badge(l.code.to_uppercase(), true),
-            styled(Type::Body, name.clone())
-                .class(TextClass::Primary)
-                .into(),
-            "",
-            false,
-            vec![variant, buttons.into()],
-        );
+        let el = lead_row(code_badge(l.code.to_uppercase(), true), name.clone())
+            .trail(variant)
+            .trail(buttons)
+            .view();
         g = if i == 0 {
             g.setting("Keyboard layouts", el)
         } else {
@@ -678,6 +721,36 @@ fn layouts<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         };
     }
     g.view(cx)
+}
+
+/// `.ewe-badge.layout-code`: the neutral badge, at least `control-lg -
+/// space-xs` wide, its words in Geist Mono (`mono`) or the text face (an
+/// input method's mark: 拼 あ 한).
+pub fn code_badge<'a>(words: impl Into<String>, mono: bool) -> Element<'a, Message> {
+    let t = ewe::theme::tokens();
+    let s = &t.size;
+    let h = s.line_xs + 2.0 * t.shape.border_1;
+    let w = ewe::iced::font::Weight::Medium;
+    let font = if mono {
+        ewe::font::mono(w)
+    } else {
+        ewe::font::sans(w)
+    };
+    let label = text(words.into())
+        .size(s.font_xs)
+        .line_height(Pixels(s.line_xs))
+        .font(font)
+        .wrapping(text::Wrapping::None);
+    let min_inner = s.control_lg - s.space_xs - 2.0 * s.space_xs;
+    container(column![space().width(min_inner), label].align_x(Alignment::Center))
+        .padding(Padding::from([0.0, s.space_xs]))
+        .height(h)
+        .center_y(h)
+        .class(Container::Badge {
+            tone: Tone::Neutral,
+            solid: false,
+        })
+        .into()
 }
 
 fn typing<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
@@ -689,14 +762,16 @@ fn typing<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         })
         .collect();
     group("Typing")
-        .row(kit::select_row(
-            "Switch layouts with",
-            "Super+Space always works too",
-            grp,
-            &kb_opt_token(&st.inp, "grp:"),
-            false,
-            |v| m(Msg::Grp(v)),
-        ))
+        .row(
+            select_row(
+                "Switch layouts with",
+                grp,
+                &kb_opt_token(&st.inp, "grp:"),
+                false,
+                |v| m(Msg::Grp(v)),
+            )
+            .sub("Super+Space always works too"),
+        )
         .row(toggle_row(
             "Remember the layout for each window",
             "Every window keeps its own keyboard layout",
@@ -755,16 +830,16 @@ fn slider<'a>(
         Slider::Scroll => &st.scroll,
         Slider::TpScroll => &st.tp_scroll,
     };
-    kit::slider_row(
+    slider_row(
         label,
-        sub,
+        h,
         value,
         r,
-        h,
         false,
         move |v| m(Msg::Moved(which, v)),
         m(Msg::Released(which)),
     )
+    .sub(sub)
 }
 
 fn mouse<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
@@ -779,14 +854,10 @@ fn mouse<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             value: (*n).clone(),
             label: (*n).clone(),
         }));
-        g = g.row(kit::select_row(
-            "Configure",
-            "Settings for one device override the ones for all",
-            opts,
-            &st.target,
-            false,
-            |v| m(Msg::Target(v)),
-        ));
+        g = g.row(
+            select_row("Configure", opts, &st.target, false, |v| m(Msg::Target(v)))
+                .sub("Settings for one device override the ones for all"),
+        );
     }
     let sens = js::number_of(mouse_val(st, "sensitivity").as_ref());
     let accel = if st.target.is_empty() {
@@ -815,14 +886,16 @@ fn mouse<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         },
         Slider::Sens,
     ))
-    .row(kit::select_row(
-        "Acceleration",
-        "Flat moves the pointer the same distance however fast you move",
-        choices(&[("", "Adaptive"), ("flat", "Flat")]),
-        &accel,
-        false,
-        |v| m(Msg::Accel(v)),
-    ))
+    .row(
+        select_row(
+            "Acceleration",
+            choices(&[("", "Adaptive"), ("flat", "Flat")]),
+            &accel,
+            false,
+            |v| m(Msg::Accel(v)),
+        )
+        .sub("Flat moves the pointer the same distance however fast you move"),
+    )
     .row(toggle_row(
         "Natural scrolling",
         "The content follows your fingers, like on a phone",
@@ -861,26 +934,26 @@ fn cursor_group<'a>(cx: &'a Cx) -> Element<'a, Message> {
     };
     group("Cursor")
         .desc("Apps that were already open use the new cursor after they restart.")
-        .row(kit::select_row(
-            "Cursor size",
-            "A bigger pointer is easier to find on a large or busy screen",
-            sizes,
-            &size,
-            false,
-            |v| m(Msg::CursorSize(v)),
-        ))
-        .row(kit::select_row(
-            "Cursor color",
-            "Automatic is white with a dark scheme and black with a light one",
-            choices(&[
-                ("auto", "Automatic"),
-                ("white", "White"),
-                ("black", "Black"),
-            ]),
-            &color,
-            false,
-            |v| m(Msg::CursorColor(v)),
-        ))
+        .row(
+            select_row("Cursor size", sizes, &size, false, |v| {
+                m(Msg::CursorSize(v))
+            })
+            .sub("A bigger pointer is easier to find on a large or busy screen"),
+        )
+        .row(
+            select_row(
+                "Cursor color",
+                choices(&[
+                    ("auto", "Automatic"),
+                    ("white", "White"),
+                    ("black", "Black"),
+                ]),
+                &color,
+                false,
+                |v| m(Msg::CursorColor(v)),
+            )
+            .sub("Automatic is white with a dark scheme and black with a light one"),
+        )
         .view(cx)
 }
 
@@ -946,15 +1019,9 @@ fn add_sheet<'a>(st: &'a State) -> Option<Sheet<'a, Message>> {
         .add_candidates(&active, &st.query)
         .into_iter()
         .take(60)
-        .map(|(c, n)| Pick {
-            title: n,
-            desc: String::new(),
-            trail: c.to_uppercase(),
-            on: m(Msg::AddLayout(c)),
-        })
+        .map(|(c, n)| Pick::new(n, m(Msg::AddLayout(c.clone()))).trail(c.to_uppercase()))
         .collect();
-    let list = kit::pick_list(
-        FIELD,
+    let list = pick_list(
         &st.query,
         "Search layouts",
         "Nothing to pick from.",

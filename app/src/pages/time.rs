@@ -19,11 +19,33 @@ use ewe::widget::{Sheet, button, sheet};
 use serde_json::Value;
 
 use super::system::intl::{self, Moment};
-use super::system::kit::{Pick, kv, pick_field_id, pick_list, select_row, value};
 use super::{Layers, PageMsg};
 use crate::app::{Message, after};
 use crate::cx::{Cx, Ran};
-use crate::parts::{Choice, group, note, page, row_of, toggle_row};
+use crate::parts::{
+    Choice, Pick, group, kv, note, page, pick_field_id, pick_list, row_of, select_row, toggle_row,
+    words,
+};
+
+/// A row of one of the page's pick lists, before it is drawn: what it
+/// picks (`id`), its words, whether it is the one in use.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub trail: String,
+    pub selected: bool,
+}
+
+impl Item {
+    /// The pick list's row, sending `on(id)` (nothing while `busy`).
+    pub fn pick(self, busy: bool, on: impl Fn(String) -> Message) -> Pick {
+        Pick::new(self.title, on(self.id))
+            .trail(self.trail)
+            .selected(self.selected)
+            .busy(busy)
+    }
+}
 
 /// A region the Formats sheet offers (`locale_info().choices`).
 #[derive(Debug, Clone, PartialEq)]
@@ -188,13 +210,13 @@ impl State {
     /// `fmtCandidates`: "Same as the display language" (only while nothing
     /// is typed), then the regions the query finds, at most 60, each written
     /// its own way.
-    pub fn fmt_candidates(&self, now: Moment, default: &str) -> Vec<Pick> {
+    pub fn fmt_candidates(&self, now: Moment, default: &str) -> Vec<Item> {
         let q = self.fmt_query.trim().to_lowercase();
         let lang = self.fmt.as_ref().map_or("", |f| str_of(f, "lang"));
         let formats = self.fmt.as_ref().map_or("", |f| str_of(f, "formats"));
         let mut out = Vec::new();
         if q.is_empty() {
-            out.push(Pick {
+            out.push(Item {
                 id: String::new(),
                 title: "Same as the display language".into(),
                 trail: if lang.is_empty() {
@@ -216,7 +238,7 @@ impl State {
             })
             .take(60)
         {
-            out.push(Pick {
+            out.push(Item {
                 id: c.code.clone(),
                 title: c.label.clone(),
                 trail: self.example(&c.code, now, true, default),
@@ -548,7 +570,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 } else {
                     "Same as the display language"
                 })
-                .trail(value(shown))
+                .trail(words(shown))
                 .trail(
                     button("Change…")
                         .size(ControlSize::Sm)
@@ -588,12 +610,13 @@ fn formats_sheet<'a>(st: &'a State, cx: &'a Cx) -> Sheet<'a, Message> {
         .push(pick_list(
             &st.fmt_query,
             "Search regions",
-            items,
             "Nothing to pick from.",
-            st.fmt_busy,
+            items
+                .into_iter()
+                .map(|it| it.pick(st.fmt_busy, |id| m(Msg::PickFormats(id))))
+                .collect(),
             |q| m(Msg::FmtQuery(q)),
             m(Msg::FmtQuery(String::new())),
-            |id| m(Msg::PickFormats(id)),
         ))
         .push(note(
             "Regions are written in their own way, as apps will show them. One that is not set up yet is prepared first and asks for your password.",

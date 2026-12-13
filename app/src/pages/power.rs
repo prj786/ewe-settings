@@ -14,11 +14,12 @@ use serde_json::{Value, json};
 use settings_core::js::{self, Val};
 use settings_core::overrides;
 
-use super::input::kit;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{Choice, choices, group, page, row_of, toggle_row};
+use crate::parts::{
+    Choice, choices, group, kv, kv_hint, page, row_of, select_row, toggle_row, words,
+};
 
 /// How long after a change the page reads the power state again.
 const AGAIN: Duration = Duration::from_millis(400); // ewe-lint: allow — PowerPane.svelte's setTimeout(refresh, 400)
@@ -346,14 +347,10 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         };
         blocks.push(
             group("Keyboard backlight")
-                .row(kit::select_row(
-                    "Brightness",
-                    "The keyboard's own light keys change it too",
-                    levels,
-                    &value,
-                    false,
-                    |v| m(Msg::Kbd(v)),
-                ))
+                .row(
+                    select_row("Brightness", levels, &value, false, |v| m(Msg::Kbd(v)))
+                        .sub("The keyboard's own light keys change it too"),
+                )
                 .view(cx),
         );
     }
@@ -364,12 +361,10 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         .map(|a| a.iter().map(t).collect())
         .unwrap_or_default();
     let perf = if profiles.is_empty() {
-        group("Performance").row(kit::kv_row(
-            "Power profile",
-            "Not available",
-            "Install power-profiles-daemon from Komble to choose one",
-            "",
-        ))
+        group("Performance").row(
+            kv("Power profile", "Not available")
+                .sub("Install power-profiles-daemon from Komble to choose one"),
+        )
     } else {
         let opts = profiles
             .iter()
@@ -383,14 +378,12 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             .as_ref()
             .map(|i| t(&i["profile"]))
             .unwrap_or_default();
-        group("Performance").row(kit::select_row(
-            "Power profile",
-            "Balanced suits most days. Power saver makes the battery last longer.",
-            opts,
-            &current,
-            false,
-            |p| m(Msg::Profile(p)),
-        ))
+        group("Performance").row(
+            select_row("Power profile", opts, &current, false, |p| {
+                m(Msg::Profile(p))
+            })
+            .sub("Balanced suits most days. Power saver makes the battery last longer."),
+        )
     };
     blocks.push(perf.view(cx));
     blocks.push(gaming(st, cx));
@@ -438,9 +431,8 @@ fn battery<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     };
     let limit = &bat["chargeLimit"];
     let limit_row = if present(limit) && Val::from_value(&bat["chargeLimitWritable"]).truthy() {
-        kit::select_row(
+        select_row(
             "Charge limit",
-            "Stop charging here to make the battery last longer",
             choices(&[
                 ("60", "60%, longest life"),
                 ("80", "80%, balanced"),
@@ -450,17 +442,16 @@ fn battery<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             false,
             |v| m(Msg::ChargeLimit(v)),
         )
+        .sub("Stop charging here to make the battery last longer")
     } else if present(limit) {
-        kit::words_row(
-            "Charge limit",
-            "ewe needs one more permission to change it. Running the ewe installer again adds it.",
-            format!("{}%", t(limit)),
-        )
+        row_of("Charge limit").sub("ewe needs one more permission to change it. Running the ewe installer again adds it.").trail(words(format!("{}%", t(limit))))
     } else {
-        kit::words_row("Charge limit", "This battery has no charge limit", "—")
+        row_of("Charge limit")
+            .sub("This battery has no charge limit")
+            .trail(words("—"))
     };
-    g.row(kit::kv_row("Charge", charge, "", ""))
-        .row(kit::kv_row("Health", health_text(bat), "", ""))
+    g.row(kv("Charge", charge))
+        .row(kv("Health", health_text(bat)))
         .row(limit_row)
         .view(cx)
 }
@@ -473,11 +464,11 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         Game::Asking => return g.row(row_of("").sub("Checking…")).view(cx),
         Game::Missing => {
             return g
-                .row(kit::words_row(
-                    "Game mode",
-                    "Comes with ewe 0.42. Update ewe from Komble to get it.",
-                    "—",
-                ))
+                .row(
+                    row_of("Game mode")
+                        .sub("Comes with ewe 0.42. Update ewe from Komble to get it.")
+                        .trail(words("—")),
+                )
                 .view(cx);
         }
         Game::Status(v) => v,
@@ -504,18 +495,11 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let ultra = level == "ultra";
     g = g
         .row(toggle_row("Game mode", sub, on, busy, move |_| m(Msg::Game(!on))))
-        .row(kit::select_row(
-            "Game mode level",
-            if ultra {
+        .row(select_row("Game mode level", choices(&[("ultra", "Ultra"), ("balanced", "Balanced")]), &level, false, |v| m(Msg::GameLevel(v))).sub(if ultra {
                 "Also the Performance power profile, ewe's background apps closed, and a fullscreen game sent straight to the display"
             } else {
                 "Quiet banners, no window effects, and GameMode's CPU boost"
-            },
-            choices(&[("ultra", "Ultra"), ("balanced", "Balanced")]),
-            &level,
-            false,
-            |v| m(Msg::GameLevel(v)),
-        ))
+            }))
         .row(toggle_row(
             "Turn on while a game runs",
             "A Steam game, gamescope, or any game that asks GameMode for a boost",
@@ -538,22 +522,18 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             } else {
                 "Skipped"
             };
-            g = g.row(kit::kv_row(k, note.clone(), "", &note));
+            g = g.row(kv_hint(k, note.clone(), &note));
         }
     }
     let ready = &game["ready"];
     if !Val::from_value(&ready["gamemode"]).truthy() {
-        g = g.row(kit::words_row(
-            "CPU boost",
-            "Install gamemode from Komble, or the gaming stack, for the CPU boost",
-            "Not installed",
-        ));
+        g = g.row(
+            row_of("CPU boost")
+                .sub("Install gamemode from Komble, or the gaming stack, for the CPU boost")
+                .trail(words("Not installed")),
+        );
     } else if !Val::from_value(&ready["boost_allowed"]).truthy() {
-        g = g.row(kit::words_row(
-            "CPU boost",
-            "GameMode needs ewe's permission for it. Updating ewe (sudo pacman -Syu) adds it.",
-            "Not allowed yet",
-        ));
+        g = g.row(row_of("CPU boost").sub("GameMode needs ewe's permission for it. Updating ewe (sudo pacman -Syu) adds it.").trail(words("Not allowed yet")));
     }
     g.view(cx)
 }

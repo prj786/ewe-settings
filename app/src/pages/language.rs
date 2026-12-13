@@ -16,11 +16,30 @@ use ewe::widget::{Sheet, badge, button, icon_button, sheet};
 use serde_json::{Value, json};
 use settings_core::flow::Tone as Said;
 
-use super::system::kit::{Pick, pick_field_id, pick_list, value};
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{group, note, page, row_of, toggle_row};
+use crate::parts::{Pick, group, note, page, pick_field_id, pick_list, row_of, toggle_row, words};
+
+/// A row of one of the page's pick lists, before it is drawn: what it
+/// picks (`id`), its words, whether it is the one in use.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub title: String,
+    pub trail: String,
+    pub selected: bool,
+}
+
+impl Item {
+    /// The pick list's row, sending `on(id)` (nothing while `busy`).
+    pub fn pick(self, busy: bool, on: impl Fn(String) -> Message) -> Pick {
+        Pick::new(self.title, on(self.id))
+            .trail(self.trail)
+            .selected(self.selected)
+            .busy(busy)
+    }
+}
 
 /// A display language (`locale_info().choices`).
 #[derive(Debug, Clone, PartialEq)]
@@ -189,14 +208,14 @@ impl State {
     }
 
     /// The Display language sheet's rows: the query's, at most 60.
-    pub fn lang_items(&self) -> Vec<Pick> {
+    pub fn lang_items(&self) -> Vec<Item> {
         let q = self.lang_query.trim().to_lowercase();
         let cur = self.current().to_string();
         self.langs()
             .into_iter()
             .filter(|c| matches(&q, &c.label, &c.code))
             .take(60)
-            .map(|c| Pick {
+            .map(|c| Item {
                 selected: c.code == cur,
                 trail: if c.generated { "" } else { "Needs setup" }.into(),
                 id: c.code,
@@ -206,13 +225,13 @@ impl State {
     }
 
     /// `addItems`: the dictionaries the query finds, at most 80.
-    pub fn add_items(&self) -> Vec<Pick> {
+    pub fn add_items(&self) -> Vec<Item> {
         let q = self.add_query.trim().to_lowercase();
         self.available()
             .into_iter()
             .filter(|d| matches(&q, &d.label, &d.code))
             .take(80)
-            .map(|d| Pick {
+            .map(|d| Item {
                 trail: match d.state.as_str() {
                     "installed" => "Ready",
                     "repo" => "Download",
@@ -590,7 +609,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 } else {
                     "Every app's menus and dates"
                 })
-                .trail(value(shown))
+                .trail(words(shown))
                 .trail(
                     button("Change…")
                         .size(ControlSize::Sm)
@@ -721,12 +740,13 @@ fn lang_sheet<'a>(st: &'a State) -> Sheet<'a, Message> {
         .push(pick_list(
             &st.lang_query,
             "Search languages",
-            st.lang_items(),
             "Nothing to pick from.",
-            st.lang_busy,
+            st.lang_items()
+                .into_iter()
+                .map(|it| it.pick(st.lang_busy, |id| m(Msg::PickLang(id))))
+                .collect(),
             |q| m(Msg::LangQuery(q)),
             m(Msg::LangQuery(String::new())),
-            |id| m(Msg::PickLang(id)),
         ))
         .push(note(
             "A language marked “Needs setup” is prepared first. That takes a moment and asks for your password.",
@@ -740,12 +760,13 @@ fn add_sheet<'a>(st: &'a State) -> Sheet<'a, Message> {
         .push(pick_list(
             &st.add_query,
             "Search languages",
-            st.add_items(),
             "Nothing to pick from.",
-            false,
+            st.add_items()
+                .into_iter()
+                .map(|it| it.pick(false, |id| m(Msg::Add(id))))
+                .collect(),
             |q| m(Msg::AddQuery(q)),
             m(Msg::AddQuery(String::new())),
-            |id| m(Msg::Add(id)),
         ))
         .push(note(
             "“Download” installs the dictionary and asks for your password. “In Komble” opens Komble, which builds it for you.",

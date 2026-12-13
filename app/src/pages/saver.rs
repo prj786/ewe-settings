@@ -11,18 +11,19 @@ use serde_json::Value;
 use settings_core::hypr::idle::{self, idle_policy_text, policy_words, saver_of};
 use settings_core::js::{self, Val};
 
-use super::input::kit::{self, Hold, Range};
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{alert, choices, group, page, row_of, toggle_row};
+use crate::parts::{
+    Range, SliderHold, alert, choices, group, page, row_of, select_row, slider_row, toggle_row,
+};
 
 #[derive(Default)]
 pub struct State {
     /// `diagnostics` said hypridle is missing.
     pub no_hypridle: bool,
     /// Start after, between the drag and the write.
-    pub min: Hold,
+    pub min: SliderHold,
 }
 
 #[derive(Debug, Clone)]
@@ -145,29 +146,13 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 false,
                 move |_| set("enabled", Val::Bool(!enabled)),
             ))
-            .row(kit::slider_row(
-                "Start after",
-                "",
-                min,
-                Range {
+            .row(slider_row("Start after", &st.min, min, Range {
                     from: 1.0,
                     to: 60.0,
                     step: 1.0,
                     unit: " min",
-                },
-                &st.min,
-                !enabled,
-                |v| m(Msg::MinMoved(v)),
-                m(Msg::MinReleased),
-            ))
-            .row(kit::select_row(
-                "Style",
-                "",
-                choices(&[("clock", "Clock"), ("blank", "Blank")]),
-                &style,
-                !enabled || lock,
-                move |v| set("style", Val::from(v)),
-            ))
+                }, !enabled, |v| m(Msg::MinMoved(v)), m(Msg::MinReleased)))
+            .row(select_row("Style", choices(&[("clock", "Clock"), ("blank", "Blank")]), &style, !enabled || lock, move |v| set("style", Val::from(v))))
             .view(cx),
     );
     let lock_after_value = js::num(lock_after);
@@ -181,9 +166,8 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 !enabled,
                 move |_| set("lock", Val::Bool(!lock)),
             ))
-            .row(kit::select_row(
+            .row(select_row(
                 "Lock after the screensaver starts",
-                "",
                 choices(&[
                     ("0", "Never"),
                     ("1", "1 min"),

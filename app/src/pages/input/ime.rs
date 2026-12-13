@@ -12,14 +12,13 @@ use serde_json::{Value, json};
 use settings_core::flow::Tone as Said;
 use settings_core::js;
 
-use super::kit::{self, Pick};
+use super::code_badge;
 use super::{Msg as PageMsg, m as page_m};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
-use crate::parts::{self, alert, group, row_of, toggle_row};
-
-/// The Add a language search field.
-pub const FIELD: &str = "ime-add-search";
+use crate::parts::{
+    self, Pick, alert, group, lead_row, pick_field_id, pick_list, row_of, toggle_row,
+};
 
 #[derive(Default)]
 pub struct Ime {
@@ -108,7 +107,7 @@ pub fn update(ime: &mut Ime, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::OpenAdd => {
             ime.query.clear();
             ime.show_add = true;
-            let focus = ewe::focus::to(FIELD);
+            let focus = ewe::focus::to(pick_field_id());
             if ime.sizes.is_some() {
                 return focus;
             }
@@ -372,13 +371,14 @@ pub fn view<'a>(ime: &'a Ime, cx: &'a Cx) -> Option<Element<'a, Message>> {
                 .on_press_maybe((!busy).then(|| m(Msg::Remove(id.clone(), language.clone()))))
                 .into(),
         );
-        g = g.block(kit::lead_row(
-            kit::code_badge(text_of(e, "glyph"), false),
-            title,
-            &sub,
-            dim,
-            trail,
-        ));
+        let mut r = lead_row(code_badge(text_of(e, "glyph"), false), "")
+            .title_el(title)
+            .sub(sub)
+            .dim(dim);
+        for t in trail {
+            r = r.trail(t);
+        }
+        g = g.block(r.view());
     }
     if truthy(st, "configtool") && truthy(st, "installed") {
         g = g.row(
@@ -441,15 +441,16 @@ pub fn sheet_of<'a>(ime: &'a Ime) -> Option<Sheet<'a, Message>> {
                     || js::lower(&text_of(c, "method")).contains(&q)
                     || js::lower(&text_of(c, "native")).contains(&q))
         })
-        .map(|c| Pick {
-            title: format!("{} — {}", text_of(&c, "language"), text_of(&c, "method")),
-            desc: size_text(&c, ime.sizes.as_ref()),
-            trail: text_of(&c, "native"),
-            on: m(Msg::Add(c)),
+        .map(|c| {
+            Pick::new(
+                format!("{} — {}", text_of(&c, "language"), text_of(&c, "method")),
+                m(Msg::Add(c.clone())),
+            )
+            .desc(size_text(&c, ime.sizes.as_ref()))
+            .trail(text_of(&c, "native"))
         })
         .collect();
-    let list = kit::pick_list(
-        FIELD,
+    let list = pick_list(
         &ime.query,
         "Search languages",
         "Nothing to pick from.",

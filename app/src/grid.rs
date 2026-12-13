@@ -434,6 +434,348 @@ impl<'a, Message: 'a> From<Fold<'a, Message>> for Element<'a, Message> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// A share of the row (`.page .ewe-row__trail { max-width: 60% }`)
+// ---------------------------------------------------------------------------
+
+/// One child laid out at most `share` of the width it is offered (a row's
+/// trail: `max-width: 60%`; a pick list's trail: 45%).
+pub struct Capped<'a, Message> {
+    child: Element<'a, Message>,
+    share: f32,
+}
+
+/// `child`, never wider than `share` of what its row has.
+pub fn capped<'a, Message>(
+    child: impl Into<Element<'a, Message>>,
+    share: f32,
+) -> Capped<'a, Message> {
+    Capped {
+        child: child.into(),
+        share,
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Capped<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.child));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let max = limits.max();
+        let w = if max.width.is_finite() {
+            max.width * self.share
+        } else {
+            max.width
+        };
+        let node = self.child.as_widget_mut().layout(
+            &mut tree.children[0],
+            renderer,
+            &layout::Limits::new(Size::ZERO, Size::new(w, max.height)),
+        );
+        let size = node.size();
+        layout::Node::with_children(size, vec![node])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(l) = layout.children().next() {
+            self.child
+                .as_widget_mut()
+                .operate(&mut tree.children[0], l, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(l) = layout.children().next() {
+            self.child.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                l,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        layout
+            .children()
+            .next()
+            .map_or_else(mouse::Interaction::default, |l| {
+                self.child.as_widget().mouse_interaction(
+                    &tree.children[0],
+                    l,
+                    cursor,
+                    viewport,
+                    renderer,
+                )
+            })
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(l) = layout.children().next() {
+            self.child.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                l,
+                cursor,
+                viewport,
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        overlay::from_children(
+            std::slice::from_mut(&mut self.child),
+            tree,
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, Message: 'a> From<Capped<'a, Message>> for Element<'a, Message> {
+    fn from(c: Capped<'a, Message>) -> Self {
+        Element::new(c)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// As wide as a measured text (`.select-trigger`: sized to its value)
+// ---------------------------------------------------------------------------
+
+/// `inner` laid out as wide as `probe` (a text, measured, never drawn) plus
+/// `extra`, between `min` and `max` and never wider than its row offers.
+/// iced's pick list at `Shrink` takes its WIDEST option's width; a CSS select
+/// trigger is as wide as the value it shows.
+pub struct Fit<'a, Message> {
+    probe: Element<'a, Message>,
+    inner: Element<'a, Message>,
+    extra: f32,
+    min: f32,
+    max: f32,
+}
+
+/// `inner` as wide as `probe` + `extra`, clamped to `min..=max`.
+pub fn fit<'a, Message>(
+    probe: impl Into<Element<'a, Message>>,
+    inner: impl Into<Element<'a, Message>>,
+    extra: f32,
+    min: f32,
+    max: f32,
+) -> Fit<'a, Message> {
+    Fit {
+        probe: probe.into(),
+        inner: inner.into(),
+        extra,
+        min,
+        max,
+    }
+}
+
+impl<Message> Widget<Message, Theme, Renderer> for Fit<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.probe), Tree::new(&self.inner)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(&[&self.probe, &self.inner]);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Shrink, Length::Shrink)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let loose = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, f32::INFINITY));
+        let probe = self
+            .probe
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, &loose);
+        let w = (probe.size().width.ceil() + self.extra)
+            .clamp(self.min, self.max)
+            .min(limits.max().width);
+        let inner = self.inner.as_widget_mut().layout(
+            &mut tree.children[1],
+            renderer,
+            &layout::Limits::new(Size::new(w, 0.0), Size::new(w, limits.max().height)),
+        );
+        layout::Node::with_children(inner.size(), vec![probe, inner])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(l) = layout.children().nth(1) {
+            self.inner
+                .as_widget_mut()
+                .operate(&mut tree.children[1], l, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(l) = layout.children().nth(1) {
+            self.inner.as_widget_mut().update(
+                &mut tree.children[1],
+                event,
+                l,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        layout
+            .children()
+            .nth(1)
+            .map_or_else(mouse::Interaction::default, |l| {
+                self.inner.as_widget().mouse_interaction(
+                    &tree.children[1],
+                    l,
+                    cursor,
+                    viewport,
+                    renderer,
+                )
+            })
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(l) = layout.children().nth(1) {
+            self.inner.as_widget().draw(
+                &tree.children[1],
+                renderer,
+                theme,
+                style,
+                l,
+                cursor,
+                viewport,
+            );
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
+        let l = layout.children().nth(1)?;
+        self.inner.as_widget_mut().overlay(
+            &mut tree.children[1],
+            l,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, Message: 'a> From<Fit<'a, Message>> for Element<'a, Message> {
+    fn from(f: Fit<'a, Message>) -> Self {
+        Element::new(f)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::columns;

@@ -845,7 +845,10 @@ copy, and most are Komble's asks too:
 ## Slice notes (phase 2; phase 3's resolutions marked)
 
 Net (Network, Bluetooth):
-- **`hostname_get` shows error text as the name, as 0.27.1 did.** `run_out` returns stdout +
+- **Fixed after the switch (owner, 2026-12-13: "fix the hostname bug"):** `hostname_get` now reads
+  only `hostnamectl hostname`'s stdout when it succeeded, then `/etc/hostname`, then
+  `/proc/sys/kernel/hostname`, keeping a first line that reads as one word (`pick_hostname`,
+  unit-tested). What follows is the bug as it was. **`hostname_get` showed error text as the name, as 0.27.1 did.** `run_out` returns stdout +
   stderr, and `hostname_get` only falls back to `/etc/hostname` when that is empty — so a refused
   `hostnamectl hostname` answers its error text and the page shows it as the Name on the network.
   Kept for parity (the back end is shared with the Tauri build): **the owner's call** (Phase 4,
@@ -1008,4 +1011,7 @@ window, the busy guards, input overrides unreadable = no writes), `Troubleshooti
   cargo git), release.yml without node/webkit, CI = fmt + clippy + tests (parity held to
   expected.json) + `bash -n`. Not done before the release (the owner chose to test it themselves
   instead): the throwaway-VM pass of item 2 — a nested-Hyprland smoke with a sandboxed home
-  stood in for it. Still open: `hostname_get` (owner's call), the libewe asks.
+  stood in for it. Still open: the libewe asks. (`hostname_get` fixed after the release, below.)
+- 2026-12-13: `hostname_get` fixed (owner: "fix the hostname bug"): stdout of a successful
+  `hostnamectl hostname`, then `/etc/hostname`, then the kernel's name; an error message is never
+  a name (`backend::pick_hostname`, 6 unit tests). Branch `fix/hostname`.

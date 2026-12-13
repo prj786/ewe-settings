@@ -49,22 +49,36 @@ here unchanged unless this file says otherwise). The Rust back end stays; the pa
 | renderer | tiny-skia, like Files, Sync and Komble | same numbers, no GPU stalls |
 | words | English verbatim, no catalogue (0.27.1 has none) | parity; a words slice can follow later as for Komble |
 | shell side | nothing changes in `ewe/` — Settings keeps writing the same json/lua/conf files and calling the same `qs ipc` verbs | apps migration only |
+| `monitors.lua` (lead, phase 1) | the Rust port follows the **shell's current** `HyprMon.qml luaArgs` (always `disabled = false`, `transform`, `mirror = ""`), fixture-tested against its logic; every other hypr.js output stays byte-identical to hypr.js | "both writers byte-identical" is the contract; 0.27.1 and the shell already diverge since ewe `89da8ea` — recorded under "Known differences" as an intended fix |
+| the window title (lead, phase 1) | exactly `ewe Settings` while the app id is `ewe-settings-next` | ewe's `hyprland.lua:808` floats the window by title (`^ewe [Ss]ettings$`, 880×620) |
+| the last Glass opacity (lead, phase 1) | `$XDG_STATE_HOME/<app id>/last-glass.json` (libewe's app-state helper; `ewe-settings-next` until the switch) | 0.27.1 kept it in WebKit's localStorage (`ewe-settings.lastGlass`), per machine |
 
 ## Layout
 
 ```
 Cargo.toml           the native workspace: crates/settings-core + app (src-tauri excluded: its
                      own lock and target, so the Tauri CLI, the PKGBUILD and CI are unchanged
-                     until the switch). [patch.crates-io] iced_tiny_skia = libewe's, same rev.
-crates/settings-core settings-core: the back end, no UI toolkit. Moved out of src-tauri/src with
-                     git mv (backend, language, addons, shell, crash, util; tests with them) — the
-                     Tauri build calls it through thin #[tauri::command] wrappers. New: the page's
-                     pure logic in Rust: hypr (displays/idle/binds/rules/input generation and
-                     parsing, byte-identical to hypr.js), overrides, animations, persist, search
-                     (the index), launch (--page parsing, shared by both builds).
-app/                 the libewe app: package + binary `ewe-settings-next` until the switch.
-scripts/             mock-shot(s) (0.27.1's reference shots from dev-mock.html), shot(s).sh (the
-                     app's --shot scenes), side.py (side by side), measure.sh.
+                     until the switch). [patch.crates-io] iced_tiny_skia = libewe's, same rev;
+                     release: fat LTO, opt-level "s", tiny-skia/-path/iced_tiny_skia at 3;
+                     profile `fast` for shots.
+crates/settings-core settings-core: no UI toolkit. Moved out of src-tauri/src with git mv:
+                     backend, language, addons, shell, crash, util (tests with them); the Tauri
+                     build calls them through thin #[tauri::command] wrappers
+                     (src-tauri/src/commands.rs). New: api (every api.js command as a typed
+                     async method over one invoke, real or fake), js (JavaScript's numbers,
+                     toFixed, Math.round, parseInt/Float, ordered objects, JSON.stringify),
+                     hypr/ (hypr.js: animations, wallpapers done; displays, rules, shortcuts,
+                     apps, input, idle for the slices), overrides + animations (the write-through
+                     flows, call for call), flow (the stores they share, what they say), look
+                     (stores.js, theme.js, the Look pages' rules), search (search.js, one row
+                     table per page), pages (pages.js), launch (--page, both builds).
+                     tests/hypr_parity.rs + tests/parity/{run.mjs,expected.json,README.md}.
+app/                 the libewe app: package + binary `ewe-settings-next` (lib `ewe_settings`)
+                     until the switch. app/demo/*.json: the demo's theme answers (real ewe-theme
+                     output, scripts/demo-data.sh) and the scenes' own data.
+scripts/             (phase 0) mock-shots.sh, mock-shot.py, vite.mock.config.js: 0.27.1's
+                     reference shots; scenes.md (the 197 scenes); side.py; measure.sh.
+                     (phase 1) shot.sh, shots.sh (the app's --shot scenes), demo-data.sh.
 ```
 
 ## Phases
@@ -76,6 +90,177 @@ scripts/             mock-shot(s) (0.27.1's reference shots from dev-mock.html),
 | 2 | in parallel, branches off phase 1: **desktop** (Layout, Window rules, Displays + the revert countdown, Startup apps, Keyboard shortcuts); **net** (Network + connection details + VPN + wired + Wi-Fi, Bluetooth); **devices** (Keyboard and mouse, Typing languages, Power, Screensaver); **system** (Default apps, Time and place, Language, User, About this computer). Each slice ports its part of hypr.js with parity tests and fills its search-index entries | agents (Opus) |
 | 3 | merge (`int/settings-phase2`): every page in one app, parity shots of every scene in both themes beside 0.27.1, flows across pages, measurements, a read-only review (Fable) and its fixes, the switch checklist | lead + agents |
 | 4 | the switch: src-tauri and the Svelte page removed (tag `tauri-final`), `app/` built as `ewe-settings`, PKGBUILD (cargo, no npm/webkit2gtk), release — **only when the owner says** | lead |
+
+## Architecture (phase 1)
+
+### The module map (`app/src`)
+
+```
+main.rs        tiny-skia unless ICED_BACKEND says otherwise; ewe::app::run::<Settings>
+lib.rs         the modules
+app.rs         Settings (the App): Cx + Pages + Find + Launch; Message; update; view (the rail,
+               the error banner, the page, the page's sheet and dialog, the toasts; the root
+               sized for --shot-width/height); keys (Ctrl+1…9, Ctrl+F, Esc); the shell probe;
+               Find's reveal state machine; App::ID "ewe-settings-next", title "ewe Settings"
+cx.rs          Cx, what every page shares: api, stores (settings_core::flow::Stores: prefs,
+               layout, anim), theme (ewe-theme show) + accent_presets, shell_up/misses,
+               version, addons, error (the banner), toasts + said, page, found, tier;
+               Ran<T> (what a job brings back), job! (run a job off the UI thread),
+               fetch_theme (numbered: an older answer never replaces a newer one),
+               landed() (merge what a job touched, its toast, its banner), say/say_with/fail
+pages/mod.rs   PageId (19, pages.js order), the registry macro: Pages, PageMsg, Layers
+               (sheet + dialog), open/update/view/layers/scene/subscription/reset/demo
+pages/*.rs     one module per page — Look: appearance, wallpaper, animations, accessibility;
+               the 15 others are placeholders for the slices
+parts.rs       the page grammar: page() (header + scroll area + the shell's alert), Group
+               (overline title, desc, a well of rows, or bare blocks; Find's marks), Row,
+               toggle_row, slider_row (+ SliderHold), select_row (+ Choice), seg, Alert
+               (alert()), well(), note(), row_pad(), small(), page_action(), placeholder()
+grid.rs        fill_grid (CSS repeat(auto-fill, minmax(..)), .start(), .aspect()), fold (a line
+               whose trail drops under its lead when narrow: the page header)
+rail.rs        the rail (App.svelte's .settings-nav): brand, Find, groups or results, version
+find.rs        Find a setting's state and messages
+reveal.rs      the reveal: scroll a container to the middle (or top) of the page, focus the
+               first control inside it (two-pass widget operation)
+style.rs       the app's own looks from tokens (found mark, row hover, scheme card, choice card,
+               dashed edge, wallpaper tile, swatch, banner …)
+demo.rs        Demo (the Fake: dev-mock.html's answers + the scenes' changes), scene_start,
+               scene, scroll_end, scroll_to_group, base/page_of (scene names)
+launch.rs      Launch: --page, --shot, --shot-width/height
+trace.rs       start-up marks (EWE_APPS_TRACE=1): main, window, painted
+```
+
+### The Message tree
+
+```rust
+Message::Go(PageId) | Shortcut(PageId)       // the rail, Up/Down on it, Ctrl+1…9
+Message::Find(FindMsg)                       // Query, Clear, Open (Ctrl+F), Close, Down, Submit, Pick(i)
+Message::Page(PageMsg)                       // PageMsg::<Page>(<page>::Msg) — one variant per page
+Message::Theme(Option<(seq, Value)>)         // ewe-theme show answered
+Message::Prefs(Result<Value>) | Version(String) | Addons(Result<Value>)   // App.svelte's onMount reads
+Message::Probe | Probed(bool)                // the shell (two misses = down; every 10 s while down)
+Message::StartShell | ShellStarted(..) | ShellCheck | ShellChecked(bool)  // "Start the shell"
+Message::Focused                             // the window got the keyboard: plugins, shell, look again
+Message::DismissError | Toast(ToastEvent) | Copy(String)
+Message::Activated(Launch)                   // a second launch (--page)
+Message::Revealed(seq, bool) | RevealRetry(seq) | Unmark(seq)   // Find's reveal
+Message::Escape | Shot | Painted | Nothing
+```
+
+### How to add a page (what a phase-2 slice does)
+
+Every page is registered already (`pages/mod.rs`); a slice replaces its placeholder file
+`app/src/pages/<id>.rs` and touches no shared file. A page module has:
+
+```rust
+#[derive(Default)] pub struct State { … }               // the Svelte component's own variables
+#[derive(Debug, Clone)] pub enum Msg { …, Ran(Box<Ran<MyData>>) }
+fn m(msg: Msg) -> Message { Message::Page(PageMsg::<Page>(msg)) }
+pub fn open(st, cx) -> Task<Message>          // onMount: its reads (a job!); runs every time it is shown
+pub fn update(st, cx, msg) -> Task<Message>
+pub fn view<'a>(st, cx) -> Element<'a, Message>          // parts::page(cx, title, desc, action, blocks)
+pub fn layers<'a>(st, cx) -> Layers<'a>       // its Sheet and Dialog (libewe's), or Layers::default()
+pub fn subscription(st, cx) -> Subscription<Message>     // timers while shown (Bluetooth's scan poll)
+pub fn scene(st, cx, scene) -> Task<Message>  // --shot=<scene>: what mock-shots.sh clicked/typed
+pub fn demo(d: &Demo, cmd, args) -> Option<Result<Value, String>>   // dev-mock.html's answers it owns
+pub fn demo_scene(d: &mut Demo, scene)        // a scene's changes to them (d.extra["…"] = …)
+```
+
+- **Back end**: never call settings-core from `update`/`view`. `crate::job!(cx, |r| m(Msg::Ran(Box::new(r))),
+  |api, st, fx, out| { … })` runs an async body off the UI thread: `api` (every api.js command:
+  `api.net_status()`, `api.set_conf(key, value)`, `api.monitors()` …), `st` (a fork of the stores:
+  prefs/layout/anim — only what you touch goes back), `fx` (toasts `fx.applied(..)`, banner
+  `fx.error(..)`), `out` (`out.data = Some(..)` your page's data; `out.theme =
+  cx::fetch_theme(api).await` when the look must be read again; `?` on a `Result<_, String>` lands
+  in `out.failed`). On `Msg::Ran(mut r)`: `cx.landed(&mut r)` (stores, look, toast, banner), then
+  `r.failed` → `cx.fail(e)` where the Svelte `run()` put errors in the banner (or `eprintln!` where it
+  only logged). Keep the Svelte call order: the flow tests compare it.
+- **Shared logic**: what Svelte imported from hypr.js / overrides.js is in settings-core already
+  or goes into your `crates/settings-core/src/hypr/<part>.rs` (doc comment lists what is yours),
+  with parity cases (below). `overrides::{apply_gaps, set_layout_mode, set_column_width,
+  set_tiling, set_cursor, set_color_scheme, write_user_lua, load_layout}` are ported and
+  parity-tested: call them, do not copy.
+- **The page**: `parts::page(cx, "Title", "One line.", Some(action), blocks)`; blocks are
+  `parts::group("Group title").desc(..).row(parts::toggle_row(..))….view(cx)` (the first group
+  `.first(true)`), `parts::alert(Tone, title, desc)`, `parts::note(..)`; bare content (cards, a
+  canvas) `group(..).bare().setting("Find label", el)`. Rows: `row_of(title).sub(..).dim(..)
+  .indent(..).trail(control)`, `toggle_row(title, sub, on, dim, |v| m(..))` (a click anywhere
+  toggles), `slider_row(label, shown, range, step, unit, dim, moved, released)` with a
+  `SliderHold` per slider (write on release, hold the value until the answer), `select_row(label,
+  choices(&[(value, label)]), value, dim, picked)`, `seg(vec![(value, "Label")], value, disabled,
+  picked)`. Page actions Find may name: `parts::page_action(cx, "Label", button)`. Sizes and
+  colours from tokens only (`cargo ewe lint`); a look no part has goes into your page file as a
+  `Container::custom`/`Button::custom` from tokens (style.rs is shared: add to it only at the end).
+- **Find a setting**: fill your page's table in `crates/settings-core/src/search.rs` (`const
+  NETWORK: &[Row] = &[…]`), copying search.js' rows verbatim, in order. A row is found by its
+  title inside its group's title: make the row's title (or `.setting("…")`) and the group's title
+  exactly search.js' `label` and `section`. The reveal waits up to 4 s for the row (data loading),
+  then the group, then the top.
+- **Scenes**: implement every scene of yours in `scripts/scenes.md` (exact names) in `scene()` +
+  `demo_scene()` + `demo()`; the data is `mock-shots.sh`'s for that scene. `scripts/shots.sh
+  target/fast/ewe-settings-next <dir> <scene…>` shoots them (both themes; `-w<W>` sizes; the a11y
+  ones by themselves), `python3 -I scripts/side.py <dir> <scene-theme…>` puts them beside the
+  references (`<dir>/ref` → the phase-0 set). Look at every pair.
+- **Tests**: a new `app/tests/<slice>.rs` with `mod common;` (`Tap::new(Demo::for_scene(..))`,
+  `started(&tap, &core, &mut run)`, `run.send(..)`, `run.settle(..)`, `tap.names()`, `tap.of(cmd)`):
+  what each control asks of the back end, in order; that opening your pages writes nothing; the
+  view's words (`ewe::test::app(&a, &core).has_text(..)`). Never the real back end: the Tap is
+  dev-mock.html.
+- **Parity**: fill `cases_<slice>()` / `call_<slice>()` / `constant_<slice>()` / `flow_<slice>()` in
+  `crates/settings-core/tests/hypr_parity.rs` (one function each per slice, so branches never
+  touch the same lines), then `PARITY_UPDATE=1 cargo test -p settings-core --test hypr_parity`
+  (node runs the old JS) and commit `expected.json` (at the merge it is simply regenerated).
+  `tests/parity/README.md` has the details.
+- **Checks** before every commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D
+  warnings`, `cargo test --workspace`, `cargo-ewe ewe lint` in `app/` (libewe's devkit,
+  `~/Projects/ewe/libewe/target/debug/cargo-ewe`), and `cargo check` in `src-tauri` if you touched
+  settings-core's moved modules.
+
+## Phase 2: the split
+
+Base: `feat/settings-libewe` (see Status for the SHA). Each slice branches off it (`settings/<slice>`
+in its own worktree `.wt/settings-<slice>`), touches only the files listed, and commits locally.
+The shared API (`parts::*`, `Cx`, `Ran`, `job!`, `Layers`, the registry, `PageMsg`, `Demo`,
+`tests/common`) changes only additively; anything a slice needs from it goes into its page file
+or the lead's merge.
+
+| slice | pages (`app/src/pages/`) | settings-core | search tables | scenes (scenes.md) |
+|---|---|---|---|---|
+| **desktop** | `layout.rs` (Layout.svelte), `windowrules.rs`, `displays.rs` (+ the revert countdown: libewe `RevertCountdown` + `modal`), `startup.rs`, `shortcuts.rs` | `hypr/displays.rs` (HyprMon luaArgs: **follow the shell's current HyprMon.qml** — always `disabled = false`, `transform`, `mirror = ""`; parity-test it against the QML's logic in Rust fixtures, not hypr.js; record it in "Known differences" as an intended fix), `hypr/rules.rs`, `hypr/shortcuts.rs`, `hypr/apps.rs` (`cleanExec`) | LAYOUT, WINDOWRULES, DISPLAYS, STARTUP | `layout*`, `windowrules*`, `displays*`, `startup*`, `shortcuts*` |
+| **net** | `network.rs` (Network.svelte + NetDetails.svelte's sheet, VPN, wired, Wi-Fi, hostname, SSH hosts), `bluetooth.rs` | none in hypr.js; a parser of yours goes in a new `crates/settings-core/src/net.rs` if it has logic | NETWORK, BLUETOOTH | `network*`, `bluetooth*` |
+| **devices** | `input.rs` (Input.svelte + TypingLanguages.svelte), `power.rs` (PowerPane.svelte), `saver.rs` (Saver.svelte) | `hypr/input.rs` (INPUT_*, parseInputBlocks — split with `overrides::split_blocks`, numbers with `js::parse_int/parse_float` — inputLua, deviceLua, KB_*, GRP_OPTIONS, kbActiveList), `hypr/idle.rs` (hypridleConfText, idlePolicyText) | INPUT, POWER, SAVER | `input*`, `power*`, `saver*` |
+| **system** | `defaults.rs` (DefaultApps.svelte), `time.rs` (TimePlace.svelte), `language.rs`, `user.rs` (UserPane.svelte), `system.rs` (SystemInfo.svelte) | `hypr/apps.rs` (`APP_CATS`) | DEFAULTS, TIME, LANGUAGE, USER, SYSTEM | `defaults*`, `time*`, `language*`, `user*`, `system*` |
+
+Shared by all four (append-only, at the places named): `crates/settings-core/src/search.rs` (your
+const tables only), `crates/settings-core/tests/hypr_parity.rs` (your `*_<slice>` functions only),
+`expected.json` (regenerated), `app/tests/<slice>.rs` (new). Nothing else outside your files —
+not app.rs, cx.rs, parts.rs, rail.rs, demo.rs, style.rs, grid.rs, pages/mod.rs, shots.sh.
+
+What to watch, per slice:
+
+- **desktop**: the layout store and its flows are in `cx.stores.layout` / `settings_core::overrides`
+  (loaded lazily by `write_user_lua`; Layout's `loadLayout` on mount is `overrides::load_layout`).
+  The Dock rows depend on `cx.addons.has("ewe.dock")`. The displays countdown is frozen at 10 s
+  in its scene. Startup apps / window rules / display profiles write through `api.write_config`
+  (the back end routes `quickshell/*.json` through `ewe-conf set`). Keyboard shortcuts reads
+  `hypr/SHORTCUTS.md` (the demo's two groups; `shortcuts-full` reads the real file the ref copied
+  to `.dev-mock/SHORTCUTS.md` — put a copy in `app/demo/` for the scene).
+- **net**: `bt_scan` returns at once and discovery runs for N s: poll `bt_status` from
+  `subscription()` while scanning. The pairing prompt is the shell's, not ours. Passwords only go
+  to nmcli/the keyring, never to ewe.conf; a Wi-Fi password field is `text_field(..).secure(true)`.
+  `run_out` merges stdout and stderr — an error can arrive as a value (the hostname row); keep the
+  0.27.1 result but look at what you display. libewe has `wifi_picker` / `bluetooth_pairing`
+  cards: use them only where they draw what 0.27.1 drew.
+- **devices**: `per_window_kb status` sees every process of the user (the live desktop's daemon) —
+  only through the Tap in tests. `install_packages` and `ime` run pkexec/pacman: never outside the
+  demo. `set_cursor` (overrides) runs colorscheme.sh through `apply_colorscheme`: demo/Tap only.
+  The Screensaver preview is a `qs_ipc` call. Low power mode changes the hypridle timeline.
+- **system**: the shots' clock is pinned to **2026-12-13 10:30 Asia/Tbilisi** — the Time page
+  (and "last synced") must read a demo clock in `--shot`/tests (`cx.demo`), never `now()`. Time,
+  timezone, NTP, locale, hostname, user name and avatar commands change the machine: demo/Tap
+  only. "Restart the shell" (About) is `Message::StartShell` (Cx's flow, the same as the page
+  alert). Dead in 0.27.1, do not port: `KeyringNotes.svelte`, `avatar_from_url`,
+  `net_connectivity`, `overrides.setColorScheme` (ported in core but unused).
 
 ## The contract inventory (who calls Settings, what it reads, writes and runs)
 
@@ -414,3 +599,10 @@ Phase 0:
   `scenes.md` (197 scenes); the reference set of 0.27.1 — 394 shots, both themes, all settled;
   `measure.sh` checked headless against the installed 0.27.1. Open for the lead: the `monitors.lua`
   drift (follow hypr.js or the shell's newer `luaArgs`), the window title, the file/colour choosers.
+- 2026-12-13: **phase 1 checkpoint** `b3c8081` on `feat/settings-libewe` (the base of the phase-2
+  slices): settings-core (the back end moved, `api`, `js`, the Look logic, the parity harness:
+  257 cases byte-identical to the old JS), the Tauri build on top of it (`cargo check`, clippy,
+  fmt), the app `ewe-settings-next` (window, rail, Find a setting with the reveal, toasts, banner,
+  shell probe, live look, `--page`, `--shot`), the Look pages near parity (every Look scene of
+  scenes.md shot in both themes beside 0.27.1), the per-page API for the slices ("How to add a
+  page", "Phase 2: the split"). Look polish, measurements and the rest of this file follow.

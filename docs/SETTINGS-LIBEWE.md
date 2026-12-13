@@ -561,11 +561,28 @@ The phase-0 set (394 PNGs + `shots.log`) is in the session scratch folder
 
 ## Measured
 
-(phase 1 and 3.) Phase 0 only checked that `scripts/measure.sh` works: one warm-up + one run of the
-installed 0.27.1 (`/usr/bin/ewe-settings`), Ewe Dark, `PERF_PAGES="network bluetooth input"` —
-first frame 859 ms, painted 2428 ms, PSS 274 MB at +5 s (ewe-settings 105 + WebKitWebProcess 151 +
-WebKitNetworkProcess 19), 287 MB after three pages, 3 processes. One run on a busy box: a smoke
-test, not a number to quote.
+**Phase 1, 2026-12-13** — `scripts/measure.sh`, headless cage 1280×720, Ewe Dark, fixture home
+(every system tool refused, so the shell counts as down in both), `PERF_PAGES=all`, 1 warm-up + 5
+runs each, back to back, the release build of `feat/settings-libewe` @ `28f2771` (fat LTO,
+opt-level "s", stripped) against the installed `/usr/bin/ewe-settings` 0.27.1-beta. The box was
+busy (the four phase-2 slices compiling: load ~3 on 8 cores) — the medians held within ±10 %.
+
+| | 0.27.1 (Tauri + WebKitGTK) | ewe-settings-next (libewe, tiny-skia) |
+|---|---|---|
+| first frame | 860 ms (644–943) | **214 ms** (190–230) |
+| painted (settled look) | 2427 ms | 1733 ms |
+| PSS at +5 s | 277.0 MB (ewe-settings 105.8 + WebKitWebProcess 151.0 + WebKitNetworkProcess 19.8) | **22.1 MB** (one process) |
+| RSS at +5 s | 493.6 MB | 28.7 MB |
+| PSS after all 19 pages | 313.3 MB | 22.4 MB (15 pages are placeholders) |
+| processes | 3 | 1 |
+| binary | 7.7 MiB package + webkit2gtk-4.1 | 15.9 MB (stripped; no WebKit) |
+
+"Painted" is bound by the shell probe in this fixture, in both: the shell is down, and the
+"The shell isn't running" alert waits for the second miss, 1.5 s after the first (App.svelte's
+retry, kept) — the libewe frame is settled ~1.5 s after its first frame for that reason alone
+(`perf-keep` frames: first frame = the whole page without the scheme cards and presets, which
+land with `ewe-theme scheme list` through the fixture's Python stand-ins). The after-pages number
+says little until the slices fill their pages; phase 3 measures again.
 
 ## Known differences from 0.27.1
 
@@ -685,3 +702,6 @@ Built app-side for now; each would let a page drop its own copy:
   shell probe, live look, `--page`, `--shot`), the Look pages near parity (every Look scene of
   scenes.md shot in both themes beside 0.27.1), the per-page API for the slices ("How to add a
   page", "Phase 2: the split"). Look polish, measurements and the rest of this file follow.
+- 2026-12-13: phase 1 measured (see "Measured": first frame 214 vs 860 ms, PSS 22 vs 277 MB, one
+  process instead of three); the doc's phase-1 sections written (Layout, Architecture, How to add a
+  page, Phase 2: the split, the app's Shots, Known differences, Gotchas, libewe asks).

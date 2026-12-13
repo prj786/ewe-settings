@@ -1006,6 +1006,6 @@ window, the busy guards, input overrides unreadable = no writes), `Troubleshooti
   `ewe-settings` (title stays `ewe Settings`), src-tauri and the Svelte page removed, icons in
   `packaging/icons/`, PKGBUILD (cargo, depends wayland libxkbcommon quickshell; makedepends rust
   cargo git), release.yml without node/webkit, CI = fmt + clippy + tests (parity held to
-  expected.json) + `bash -n`. Not done before the release (owner's choice to test it himself
+  expected.json) + `bash -n`. Not done before the release (the owner chose to test it themselves
   instead): the throwaway-VM pass of item 2 — a nested-Hyprland smoke with a sandboxed home
   stood in for it. Still open: `hostname_get` (owner's call), the libewe asks.

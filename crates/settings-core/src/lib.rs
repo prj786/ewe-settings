@@ -12,7 +12,9 @@
 //! byte-identical — `tests/hypr_parity.rs`), [`overrides`] and
 //! [`animations`] (the write-through flows), [`look`] (stores.js, theme.js
 //! and the Look pages' rules), [`search`] (Find a setting), [`pages`] (the
-//! rail), [`launch`] (`--page`), [`flow`] (the stores the flows share) and
+//! rail), [`launch`] (`--page`), [`net`] (Network and Bluetooth: the
+//! answers, their words, the connection-details form), [`flow`] (the stores
+//! the flows share) and
 //! [`js`] (JavaScript's number printing and objects, where the bytes depend
 //! on them). `persist.js` was dead code in 0.27.1 (it imported stores
 //! stores.js never had); nothing of it is ported.
@@ -28,6 +30,7 @@ pub mod js;
 pub mod language;
 pub mod launch;
 pub mod look;
+pub mod net;
 pub mod overrides;
 pub mod pages;
 pub mod search;

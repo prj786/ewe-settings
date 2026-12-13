@@ -374,6 +374,7 @@ pub fn view<'a>(ime: &'a Ime, cx: &'a Cx) -> Option<Element<'a, Message>> {
         let mut r = lead_row(code_badge(text_of(e, "glyph"), false), "")
             .title_el(title)
             .sub(sub)
+            .wrap(true)
             .dim(dim);
         for t in trail {
             r = r.trail(t);

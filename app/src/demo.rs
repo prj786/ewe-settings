@@ -240,6 +240,10 @@ impl Fake for Demo {
         {
             return Ok(v.clone());
         }
+        // `?shell=down`: nothing of the shell's answers, whoever owns the verb
+        if self.shell_down && cmd == "qs_ipc" {
+            return Err("the shell did not answer".into());
+        }
         if let Some(r) = crate::pages::demo(self, cmd, a) {
             return r;
         }
@@ -271,7 +275,6 @@ impl Fake for Demo {
             }
             "shell_version" => json!("0.21.2-beta"),
             "shell_running" => json!(!self.shell_down),
-            "qs_ipc" if self.shell_down => return Err("the shell did not answer".into()),
             "theme_tokens" => self.theme(),
             "theme_scheme" => {
                 let args: Vec<String> =

@@ -722,3 +722,13 @@ fn a_second_add_waits_for_the_first_save() {
     run.settle(&mut a, &core, std::time::Duration::from_millis(300));
     assert_eq!(tap.of("set_conf").len(), 1, "added twice");
 }
+
+#[test]
+fn with_the_shell_down_the_account_cannot_be_read() {
+    let _pin = ewe::test::dark();
+    let (_tap, core, mut run, mut a) = on("user-shelldown", PageId::User);
+    run.settle(&mut a, &core, SOON);
+    let mut ui = ewe::test::app(&a, &core);
+    assert!(ui.has_text("Can't be read while the shell isn't running."));
+    assert!(!ui.has_text("nino@example.org · cloud.example.org"));
+}

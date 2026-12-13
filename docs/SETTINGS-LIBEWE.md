@@ -185,10 +185,10 @@ pub fn demo_scene(d: &mut Demo, scene)        // a scene's changes to them (d.ex
   `.first(true)`), `parts::alert(Tone, title, desc)`, `parts::note(..)`; bare content (cards, a
   canvas) `group(..).bare().setting("Find label", el)`. Rows: `row_of(title).sub(..).dim(..)
   .indent(..).trail(control)`, `toggle_row(title, sub, on, dim, |v| m(..))` (a click anywhere
-  toggles), `slider_row(label, shown, range, step, unit, dim, moved, released)` with a
-  `SliderHold` per slider (write on release, hold the value until the answer), `select_row(label,
-  choices(&[(value, label)]), value, dim, picked)`, `seg(vec![(value, "Label")], value, disabled,
-  picked)`. Page actions Find may name: `parts::page_action(cx, "Label", button)`. Sizes and
+  toggles), `slider_row(label, &hold, value, Range { from, to, step, unit }, dim, moved,
+  released)` with a `SliderHold` per slider (write on release, hold the value until the answer),
+  `select_row(label, choices(&[(value, label)]), value, dim, picked)`, `seg(vec![(value,
+  "Label")], value, disabled, picked)` — phase 3's full catalogue is "Architecture (phase 3)". Page actions Find may name: `parts::page_action(cx, "Label", button)`. Sizes and
   colours from tokens only (`cargo ewe lint`); a look no part has goes into your page file as a
   `Container::custom`/`Button::custom` from tokens (style.rs is shared: add to it only at the end).
 - **Find a setting**: fill your page's table in `crates/settings-core/src/search.rs` (`const
@@ -215,6 +215,56 @@ pub fn demo_scene(d: &mut Demo, scene)        // a scene's changes to them (d.ex
   warnings`, `cargo test --workspace`, `cargo-ewe ewe lint` in `app/` (libewe's devkit,
   `~/Projects/ewe/libewe/target/debug/cargo-ewe`), and `cargo check` in `src-tauri` if you touched
   settings-core's moved modules.
+
+## Architecture (phase 3: one app)
+
+Phase 3 (`int/settings-phase2`) turned the four slices' local copies into one set of parts; the
+slices' `kit.rs` files are gone (`startup/kit.rs`, `system/kit.rs`, `input/kit.rs`, the rows of
+`network/look.rs`). A page builds from these and from libewe's components only.
+
+### The parts (`app/src/parts.rs`, one copy each)
+
+| part | what it is (0.27.1) | used by |
+|---|---|---|
+| `page`, `group(..)…view(cx)`, `Group::first(..)` | Page.svelte, Group.svelte (`.first(true)` = no top margin unless the shell's alert is above — `Group::view` checks `cx.shell_up`) | every page |
+| `row_of`, `Row` (`sub`, `setting`, `dim`, `indent`, `block`, `on_row`, `trail`) | Row.svelte, 40/48 px | every page |
+| `toggle_row` | ToggleRow.svelte | every page |
+| `slider_row(label, &hold, value, Range{from,to,step,unit}, dim, moved, released)`, `SliderHold` (f64) | SliderRow.svelte: JavaScript's readout `Number(v.toFixed(decimals(step)))`, the f32 widget value read as its shortest digits (0.2, never 0.20000000298023224), held after release until the write returns (6 s) | Layout, Appearance, Animations, Keyboard and mouse, Screensaver |
+| `select(options, value, picked)` (`.none("—")`, `.dim`, `.size`, `.label`), `select_row` | SelectRow.svelte on libewe's select: the trigger as wide as the value it shows (`grid::Fit`, 4–10 × control-md), "—" when no option matches, **picking the value shown sends nothing** (bits-ui's `onValueChange`), drawn in a layer of its own (see Gotchas: tiny-skia text clip) | Displays, Wallpaper, Animations, Keyboard and mouse, Power, Screensaver, Default apps, Time and place, Add a VPN |
+| `menu_select(id, options, value, none, open, toggle, close, picked)` | the select whose list the page holds open (so a scene can open it): the trigger + libewe `menu_at`, a check on the chosen item; for short lists (a menu does not scroll) | Window rules |
+| `kv`, `kv_mono`, `kv_hint`, `fact`, `words` | KV.svelte / a row's plain trail: 12/16 `text-secondary`, at most 60 % of the row (`.page .ewe-row__trail`), one line ending in "…", the whole text (or the hint) on hover; `fact` uncapped (a sheet's rows have no 60 % rule) | Network (+ details sheet), Displays, Power, Default apps, Time, Language, User, About |
+| `lead_row(lead, title)` (`glyph(name)`, `.sub`, `.title_el`, `.mono`, `.active`, `.dim`, `.trail`, `.on_press`) `.view()` | a row with `.ewe-row__lead`: a glyph, a layout's code badge, an input method's mark | Network, Bluetooth, Keyboard and mouse (+ Typing in other languages) |
+| `sheet_row(title, sub, block, trail)` | a row in a sheet: title and description end in "…" | the connection-details sheet |
+| `well(cells)`, `sheet_well(cells)` | `.ewe-list` in the pane (`surface-overlay`) / in a sheet (`surface-raised`, libewe `Container::ListRaised`), padding inside the 1px border, 1px dividers | every group / the sheets |
+| `pick_list(query, placeholder, empty, items, on_query, on_clear)`, `Pick::new(title, msg)` (`.desc`, `.trail`, `.selected`, `.busy`), `pick_field_id()` | PickList.svelte: the search field, rows in a raised list ≤ 8 × control-lg that scrolls inside its edge, Up/Down between rows, "Nothing matches “…”." | Add an app, Add a rule for…, Add a keyboard layout, Add a language (input methods), Display language, Add a spelling language, Formats |
+| `busy_button(label, size)` | a disabled button with a spinner ("Searching…") | Bluetooth |
+| `add_button(label, msg)`, `danger_x(label, msg)`, `empty(glyph, title, desc, action)` | the page action "Add …", IconBtn's danger ×, `.ewe-empty` in a group | Startup apps, Window rules, Displays, Keyboard shortcuts |
+| `face`, `Shape`, `face_source`, `letter`, `meter` | `.ewe-avatar` in the person's shape, the Storage meter | User |
+| `alert(tone, title, desc)` (`.action`, `.dismiss`, `.banner`), `note`, `small`, `mono_xs`, `seg`, `page_action` | Alert.svelte (padding inside its 1px border), `.note`, the overline sizes, Seg.svelte, a header action Find may name | many |
+| `STRUT`, `NUDGE`, `TRAIL_SHARE`, `PICK_TRAIL_SHARE` | the 1px min-height strut, the row's 1px text nudge, the 60 % / 45 % trail caps — named, with their lint reason | the parts |
+
+`grid.rs` adds `Capped` (a child at most a share of its row) and `Fit` (as wide as a measured
+text) to `fill_grid` and `fold`. `style.rs` adds `select_trigger`, `pick_row`,
+`danger_icon_button`, `letter_avatar`. Page-only looks stay with their page:
+`network/look.rs` (`.ewe-net`, the join box, the forms, `Secret`), `input.rs`'s `code_badge`,
+`system/intl.rs` (ICU).
+
+### Shared plumbing (phase 3)
+
+- **Plugins**: `cx.load_addons(refresh)` → `Message::Addons` → `cx.take_addons(r)` — the window at
+  start and on focus, and every page that names a plugin on mount (Layout, Network, Keyboard
+  shortcuts, Screensaver, About); no page has its own copy.
+- **The demo** (`demo.rs`): a scene's own answers first (`d.answer(cmd, v)` → `extra["cmd:…"]`,
+  `{"$error": …}` fails it; `d.file(rel, text)` → `extra["file:…"]` for `read_config`), then the
+  page that owns the command (`pages::<page>::demo`), then dev-mock.html's (`read_config` of
+  wallpapers.conf and `hypr/SHORTCUTS.md`, `hyprctl_query` incl. `--batch`, `addons_state`,
+  `desktop_apps`, …). `d.hang(cmd)` (or `"read_config:<rel>"`) makes a command never answer —
+  the loading scenes hang exactly what 0.27.1's shot hung (`net_status`, `wifi_connect`,
+  `net_conn_details`, `bt_status`, `bt_pair`, `mime_default`, `diagnostics`, `qs_ipc`,
+  `read_config:quickshell/animations.json`); no page keeps a `held` flag. Startup apps, Window
+  rules and Keyboard shortcuts read their scene's file as they would really.
+- **Tests**: `Tap::hang(cmd)` / `unhang` (a hung call is still written down); `tests/pages.rs`
+  holds the window across all 19 pages.
 
 ## Phase 2: the split
 
@@ -584,57 +634,81 @@ retry, kept) — the libewe frame is settled ~1.5 s after its first frame for th
 land with `ewe-theme scheme list` through the fixture's Python stand-ins). The after-pages number
 says little until the slices fill their pages; phase 3 measures again.
 
-## Known differences from 0.27.1
+## Known differences from 0.27.1 (final, phase 3)
 
-Intended (decided):
-- **`monitors.lua`** follows the shell's current `HyprMon.qml luaArgs` (always `disabled = false`,
-  `transform`, `mirror = ""`), not hypr.js — the lead's decision: both writers agree again (desktop
-  slice). Every other hypr.js output is byte-identical (the parity harness).
-- **The last Glass opacity** lives in `$XDG_STATE_HOME/ewe-settings-next/last-glass.json` (libewe's
-  app-state helper; `ewe-settings/` after the switch), not WebKit's localStorage: what 0.27.1
-  remembered is not carried over (it falls back to 80 %, as a fresh 0.27.1 does).
-- **Custom… (accent)** opens a small hex popover in the window (a field + Apply), not the GTK colour
-  chooser: iced has no colour-chooser portal and a GTK dependency is what the port removes.
+Every scene of `scripts/scenes.md` shot in both themes beside 0.27.1 and looked at (the per-scene
+table: `…/scratchpad/settings-port/int/report.md`). What still differs, deduplicated across the
+slices:
 
-Accepted (toolkit), Look group:
-- Text is rasterised by tiny-skia, not WebKit: glyphs sit ~1 px higher and antialias differently
-  (most of the 2–5 % pixel difference beside the references); segmented items are ~1 px narrower.
-- libewe's field says "Optional" where 0.27.1 said "optional" (the import sheet's Name).
-- Focus rings: the control Find reveals and a dialog's first button (Cancel) show the ring at once
-  (libewe moves focus programmatically; WebKit's `:focus-visible` shows it only after a key).
-- The reveal scrolls at once (iced's `snap_to`/`scroll_to` do not animate); the 2.4 s mark is
-  the same.
-- In the results list, Up on the first result wraps to the last (libewe's focus group) instead of
-  going back to the field (Down from the field and Esc behave as 0.27.1).
-- The toast's timer line runs in shots (libewe's toast has no "hold"); 0.27.1's shots freeze it.
-- The page's scrollbar is iced's (always there while the page overflows), not WebKit's overlay.
+**Intended (decided)**
+- **`monitors.lua` and the live `hl.monitor(…)` follow the shell's current `HyprMon.qml luaArgs`**
+  (every enabled output says `disabled = false`, its `transform` — 0 too — and `mirror = ""`):
+  0.27.1 and the shell wrote different files for the same profiles, and "Mirror: Off" / rotation
+  back to Normal / relighting a lid-blanked panel could be ignored by Hyprland 0.57.
+  `hypr::displays::lua_args` is held to the QML's own function under node; every other hypr.js
+  output is byte-identical (675 parity cases).
+- **The last Glass opacity** lives in `$XDG_STATE_HOME/<app id>/last-glass.json`, not WebKit's
+  localStorage: what 0.27.1 remembered is not carried over (it falls back to 80 %, as a fresh
+  0.27.1 does).
+- **Custom… (accent)** is a small hex field in the window (+ Apply), not the GTK colour chooser;
+  what is typed is written as `#rrggbb` (as `<input type=color>` gave it).
+- **Fixes of 0.27.1 behaviour (lead, phase 3)**: while "Keep these display settings?" counts down
+  the window stays on Displays (the rail, Ctrl+1…9, Find, a `--page` hand-off are refused; 0.27.1
+  left the page and the displays unreverted); a second press waits for the first on the Wi-Fi
+  switch, joining a network, the wired switch, a Bluetooth device's Connect, the per-window
+  layout switch and Add (a dictionary); Keyboard and mouse does not go live when
+  `input-devices.json` cannot be read (0.27.1 then wrote `devices: {}` with the next change); the
+  Network page's 8 s poll waits for a reading still out.
 
-Temporary (until the slices land): Find a setting knows only the Look rows (the other 15 pages'
-tables are empty), so `find-results*` list fewer rows than the references; the 15 other pages are
-placeholders.
-
-Desktop slice (phase 2):
-
-- **monitors.lua and the live `hl.monitor(…)` follow the shell's current `HyprMon.qml luaArgs`
-  — an intended fix** (lead's decision): every enabled output says `disabled = false`, its
-  `transform` (0 too) and `mirror = ""` (ends a mirror); 0.27.1 left them out, so it and the shell
-  wrote different files for the same profiles and "Mirror: Off" / rotation back to Normal /
-  relighting a lid-blanked panel could be ignored by Hyprland 0.57 (it merges into the rule it
-  holds). `settings_core::hypr::displays::lua_args` is held to the QML's own function under node
-  (`lua_args_matches_hyprmon_qml_when_ewe_is_beside_this_repo`); every other displays function is
-  byte-identical to hypr.js (tests/hypr_parity.rs).
-- "Keep these display settings?": the countdown's number is in the body font, not Geist Mono
-  tabular (libewe's dialog description is one text); Revert is a default (outlined) button, as
-  0.27.1's secondary — libewe's `secondary_action` is ghost, so it is the dialog's `action`.
-- A window rule's class field commits on Enter or when the focus leaves it (a press elsewhere or
-  Tab, then `is_focused`) — the browser's `change` event; Esc does nothing (as in the page).
-- A rule's two lists are the page's own trigger + `menu_at` (a check on the chosen item, the menu
-  `4 × control-md + 2 × space-s` wide) rather than `parts::select_row` (iced's pick_list draws no
-  check and cannot be opened by a scene); the other Desktop selects are `select_row`.
+**Accepted (the toolkit)**
+- **Text** is rasterised by tiny-skia/cosmic-text, not WebKit: glyphs sit ~1 px higher and
+  antialias differently (most of the 1–5 % of pixels that differ), and run ~2 % wider, so a line
+  near its edge wraps a word earlier (Bluetooth's "Visible to other devices" at 700/560, Displays'
+  Arrangement description beside its button at 700, Power's descriptions at 560, a sheet row's
+  description ellipsizes a word later); lines break at spaces only (WebKit also after a hyphen:
+  "built-/in screen"). In the narrow scenes these shifts move what follows by a line.
+- **Scrollbars** are iced's, shown while a scroll area overflows (the page, a pick list), not
+  WebKit's overlay.
+- **Focus rings** show at once on programmatic focus — the control Find reveals, a dialog's first
+  button, a field 0.27.1 autofocused (the pick lists' search, the Wi-Fi password): WebKit's
+  `:focus-visible` waits for a key (and the reference window never had focus).
+- **Selects** are libewe's (iced's pick list): the open list has no check on the chosen item and
+  cannot be opened by a scene (`defaults-select` shows it closed); Window rules' two lists are
+  the page-held menu with the check (`parts::menu_select`, short lists only).
+- **Dialogs**: the countdown's number is in the body font, not Geist Mono tabular; Revert/Cancel
+  are the bordered secondary button drawn as the dialog's action.
+- libewe's field says "Optional" where 0.27.1 said "optional"; segmented items and switches are
+  ~1 px narrower.
+- The reveal scrolls at once (no smooth `scroll_to`; the 2.4 s mark is the same); in the results
+  list Up on the first result wraps to the last; the toast's timer line runs in shots (no hold).
+- A window rule's class field commits on Enter or when the focus leaves it (the browser's
+  `change`); Esc does nothing (as in the page).
 
 ## Gotchas
 
 (as found.)
+
+Phase 3 (one app):
+- **tiny-skia's cached text escapes its clip** (libewe ask 1): `fill_text` (pick_list's value
+  and chevron, checkbox marks) is drawn without a mask when the widget's clip bounds lie within
+  the layer. A widget that passes the scroll's viewport and overflows it draws over whatever is
+  outside. App-side: draw it in a layer of its own visible part (`grid::Fit`).
+- **A late answer lands on a fresh page.** A page shown again starts from `State::default()`;
+  a job of the earlier opening still answers into it. Tag answers that write with the opening
+  (`input`: `Evaluated(seq, …)`, `Written(seq, …)`; the details sheet: `Saved(uuid, …)`) and
+  refuse writes until the page has read what every write sends along (`input`: `loaded`).
+- **No timeout on network actions** (lead's decision): nmcli's own `--wait` ends them; the 8 s
+  poll is skipped while a reading is out (`network::Msg::Poll`), and a timer or a reading that
+  outlives the page reads nothing (`cx.page` gate).
+- **libewe's menu does not scroll**: `parts::menu_select` only for short lists; every other
+  select is libewe's (iced's pick list scrolls).
+- `Number([null])` is 0 (`String([null])` is ""), and `/-?\d+/` then `parseInt` never reads
+  hex ("0x10" → 0): `js::Val::to_number`, `overrides::first_int` (parity cases).
+- A number where a string belongs (a hand-edited user-theme.json's `"accent": 123456`) never
+  reached a command in 0.27.1 (Tauri's invoke refused it): don't let `String(v)` carry it through
+  (`overrides::accent_arg`).
+- `Demo::hang(cmd)` replaces a page's "held" flag; a hung call is still written down in tests
+  (`Tap::hang`).
 
 Phase 1 (the app):
 - **iced's borders take no room; CSS's do** (`box-sizing: border-box` with padding inside the
@@ -683,78 +757,167 @@ Phase 0:
   it shuts a Menu again); Select items pick on `pointerup`; Sheets and Dialogs open on `click`.
   Wallpaper thumbnails are `loading="lazy"`: off-screen ones never load in a shot.
 
-## libewe asks (from this port, for the lead)
+## libewe asks (from this port, for the lead — deduplicated in phase 3)
 
-Built app-side for now; each would let a page drop its own copy:
-1. A public **dashed border** box (CSS `border-style: dashed`): `style::dashed` draws one on a canvas.
-2. **inline_alert** as Settings draws it (padding inside a 1px border, the title in the tone, the description in text-primary), Settings' glyphs
-   (check-circle-2 / alert-triangle / alert-circle / info) and no title at all (`parts::Alert`).
-3. **accent_picker** without its "+" swatch but showing a custom colour's swatch, and an
-   `on_custom` that is not the GTK chooser (`appearance::accent_row`).
-4. A **list well with CSS box sizing** (padding inside the border, dividers between rows)
-   (`parts::well`).
-5. **Layout**: a flex-wrap "fold" (the trail drops under the lead when narrow: `grid::fold`) and an
-   auto-fill grid `repeat(auto-fill, minmax(min, 1fr))` with an aspect ratio (`grid::fill_grid`).
-6. A **page header** that folds its action under the title (`parts::page`).
-7. **switch** with an accessible name and no visible label (rows label the switch themselves).
-8. **side_nav with a search field** and results in place of the groups (`rail.rs`): Settings and
-   Komble both want it.
-9. **text_field**: the "optional" wording in lower case (0.27.1's), or a way to set it.
-10. **Toasts**: hold/pause the timer (shots; hover).
-11. **menu trigger** that shows on row hover (the scheme card's ⋯: `mouse_area` + state here).
-12. A **focus without a ring** (programmatic focus that shows the ring only after a key), and
-    a smooth `scroll_to`.
+Built app-side for now (libewe stays pinned at `0fa4886`); each would let Settings drop its own
+copy, and most are Komble's asks too:
 
-Phase 2 (net — Network, Bluetooth):
+1. **iced_tiny_skia: cached text ignores its clip** (a defect, libewe's patched copy as upstream):
+   `Text::Cached` takes the widget's clip bounds as the text's physical bounds and skips the clip
+   mask whenever they lie within the layer — pick_list passes the scrollable's viewport, so its
+   value and chevron drew outside the scroll area (`displays-off`). Fix: the within-test on the
+   text's own bounds (as `Text::Paragraph` does). App-side: `grid::Fit` draws the select in a
+   layer of its own visible part.
+2. **select**: a trigger as wide as its value (iced's pick list takes its widest option:
+   `grid::Fit` measures), a check on the chosen item in its list, no `on_change` for the value
+   shown, an open state the app may hold (scenes, Find's focus) — and `menu_at` that scrolls (a
+   long list: `parts::menu_select` is for short lists only).
+3. A **list well with CSS box sizing** (padding inside the border, 1px dividers 8px in), on
+   `surface-overlay` (a page) and `surface-raised` (a sheet) (`parts::well`, `parts::sheet_well`).
+4. **Settings rows**: a row with a lead (glyph / badge), a read-only value capped at 60 % of the
+   row with an ellipsis and a tooltip (`key_value` is a different card), a sheet row whose words
+   ellipsize, a 40/48px min height (`parts::Row`, `lead_row`, `kv`, `sheet_row`, `STRUT`).
+5. **PickList** (a search field over a scrolling list of rows to pick one, Up/Down between
+   them): six sheets here, Komble's too (`parts::pick_list`).
+6. **inline_alert** as Settings draws it (padding inside a 1px border, the title in the tone, the
+   description in text-primary, Settings' glyphs, no title at all) (`parts::Alert`).
+7. **Layout**: a flex-wrap fold (`grid::fold`), an auto-fill grid with an aspect ratio
+   (`grid::fill_grid`), a max-width share (`grid::Capped`), a page header that folds its action
+   (`parts::page`).
+8. **side_nav with a search field** and results in place of the groups (`rail.rs`; Komble too).
+9. **dialog**: a secondary action drawn as the bordered secondary button (Revert, Cancel), and a
+   description with a tabular figure (the countdown).
+10. **button**: a busy look (a spinner in the disabled button, `parts::busy_button`).
+11. A public **dashed border** box (`style::dashed` draws one on a canvas).
+12. **accent_picker** without its "+" swatch, showing a custom colour's swatch, an `on_custom`
+    that is not the GTK chooser (`appearance::accent_row`).
+13. **switch** with an accessible name and no visible label.
+14. **text_field**: the "optional" wording in lower case, or a way to set it.
+15. **Toasts**: hold/pause the timer (shots; hover).
+16. A **menu trigger** that shows on row hover (the scheme card's ⋯).
+17. **Focus**: programmatic focus without a ring until a key is pressed; a smooth `scroll_to`.
+18. **sheet**: an id on its body's scrollable (scenes scroll it: `network::scroll::within`).
+
+## Slice notes (phase 2; phase 3's resolutions marked)
+
+Net (Network, Bluetooth):
 - **`hostname_get` shows error text as the name, as 0.27.1 did.** `run_out` returns stdout +
   stderr, and `hostname_get` only falls back to `/etc/hostname` when that is empty — so a refused
-  `hostnamectl hostname` (a sandbox, a dead hostnamed) answers its error text, and the page puts it
-  in the Name on the network field (Rename then sends whatever the person makes of it, checked by
-  `hostname_set`). Kept for parity (the back end is shared with the Tauri build); the fix belongs
-  in settings-core (`hostname_get` on stdout + exit status, then `/etc/hostname`) — a lead call.
-  No other net/bt answer the pages show is raw text (they parse `net_status`, `net_conn_details`,
-  ewe-bt's JSON, or look for `Error` in the merged text) — but a stray stderr line can still skew
-  a parse: nmcli's "versions don't match" warning would make `net_status`'s `wifiOn` false.
+  `hostnamectl hostname` answers its error text and the page shows it as the Name on the network.
+  Kept for parity (the back end is shared with the Tauri build): **the owner's call** (Phase 4,
+  "Before"). A stray stderr line can also skew a parse (nmcli's "versions don't match" warning
+  would make `net_status`'s `wifiOn` false).
 - **Secrets**: a Wi-Fi password, a VPN's password and pre-shared key are held as
-  `pages::network::look::Secret` (no `{:?}`, wiped on clear/drop) and go to exactly one back-end
-  call each (`wifi_connect`, `vpn_set_secrets`, `vpn_add_l2tp` — NetworkManager's profile, as
-  0.27.1); `tests/net.rs` holds that no other call, message, toast or banner carries them. The text
-  field and the `invoke` JSON make copies the page cannot wipe; nmcli still gets them in argv
-  (0.27.1's back end, unchanged). 0.27.1 quirk kept: a password typed under network A is sent when
-  another secured network B is clicked before A's row is closed (`connect()` only asks when the
-  field is empty).
-- `bt_scan` returns at once; "Searching…" is a 30.5 s window and someone else's discovery a 4 s
-  one, both a subscription tick at their end (not a polling clock); the 3 s `bt_status` poll and
-  Network's 8 s poll are `time::every` while the page is shown. A `--shot` scene that 0.27.1 shot
-  with a hung command (`network-loading`, `-connecting`, `-details-loading`, `bluetooth-loading`,
-  `-pairing`) sets the state that hang leaves and drops later answers (`held`): `Demo::hangs` is
-  demo.rs' only (see the slice's shared asks).
-- libewe's sheet body scrollable has no id: the details-sheet scenes scroll it through
-  `pages::network::scroll::within` (the innermost scrollable around a container id).
-- In a sheet a row's title and description end in an ellipsis (the `.page` rule that wraps them
-  does not reach `.ewe-sheet__body`): `look::sheet_row`, not `parts::Row`.
-- iced's pick list at `Shrink` is as wide as its WIDEST option; 0.27.1's `.select-trigger` was as
-  wide as its value (min 4 × control-md). The Add a VPN sheet's Type select measures its value
-  (`vpn::trigger_width`); `parts::select_row` (shared) still sizes to the widest option.
-- What still differs from 0.27.1 on these pages (every scene shot, both themes, looked at):
-  "optional" is libewe's "Optional" (as on the Look pages); cosmic-text sets the 11px caption ~2%
-  wider than WebKit, so Bluetooth's "Visible to other devices" description wraps at 700/560px and
-  a sheet row's description ellipsizes a word later; `parts::alert` is 2px shorter than
-  `.ewe-alert` (its 1px border takes no room in iced), so everything under the shell-down alert
-  sits 2px higher; a field 0.27.1 autofocused shows its focus ring (the headless reference window
-  never had focus).
+  `network::look::Secret` (no `{:?}`, wiped on clear/drop) and go to exactly one back-end call
+  each (`wifi_connect`, `vpn_set_secrets`, `vpn_add_l2tp`); `tests/net.rs` holds that no other
+  call, message, toast or banner carries them. 0.27.1 quirk kept: a password typed under network
+  A is sent when another secured network B is clicked before A's row is closed.
+- `bt_scan` returns at once; "Searching…" is a 30.5 s window, someone else's discovery a 4 s one;
+  the 3 s `bt_status` poll and Network's 8 s poll run while the page is shown.
+- *Resolved in phase 3*: the loading scenes hang the command 0.27.1 hung (`Demo::hang`), no
+  `held` flags; `sheet_row` is `parts::sheet_row`; every select measures its value.
 
-Desktop slice (phase 2):
-- The demo's base answers (`demo.rs`) come before a page's `demo()`: `read_config` (any file but
-  wallpapers.conf → ""), `hyprctl_query` (the two displays) and `addons_state` never reach
-  `pages::<page>::demo`. So Window rules, Startup apps, Keyboard shortcuts (SHORTCUTS.md) and the
-  Displays scenes with other displays set the page's state in `scene()` as the page would have read
-  it; the tests answer through `Tap::answer`. dev-mock.html's SHORTCUTS.md answer is not in the
-  demo, so the plain demo opens Keyboard shortcuts on its empty state.
+Desktop:
 - A Svelte page's handlers that did not catch (setTiling, setPrefs, setLayoutMode, a commit that
   failed) only reached the console: those land in `eprintln!`, not the banner — keep it that way.
 - `String(new Error(…))` is "Error: …": Komble missing shows "Error: Komble isn't installed, …" in
   the banner, exactly as 0.27.1 did.
+- *Resolved in phase 3*: a scene's own answers and the page's `demo()` come before demo.rs'
+  built-ins; Window rules, Startup apps and Keyboard shortcuts read their scene's file; the
+  plain demo opens Keyboard shortcuts filled (dev-mock's SHORTCUTS.md).
+
+Devices / System: their parts (`input/kit.rs`, `system/kit.rs`) are `crate::parts` now; their
+notes are in the commits (`d220cef`, `da4225d`, `6f547b9`) and under Known differences.
+
+## Phase 4: the switch — checklist (only when the owner says)
+
+The merged app is `ewe-settings-next` beside the Tauri build. The switch makes it `ewe-settings`
+in the same package, with the same contracts (the inventory above), as **0.28.0-beta**. In
+order (Komble's `docs/KOMBLE-LIBEWE.md` "Phase 4" is the model):
+
+**Before**
+
+1. The owner's go. Tag the last Tauri commit **`tauri-final`** (the 0.27.1 references and the
+   parity harness's live mode are regenerated from it).
+2. A real pass on a throwaway VM (`ewe-os/run-iso.sh`), the real back end, never the dev box:
+   every page's writes (the `ewe-conf` keys, `monitors.lua`, `hypridle.conf`, the routed json
+   files, nmcli, ewe-bt, timedatectl/localectl/pkexec, the picture through AccountsService),
+   the Displays countdown on a real output, Restart the shell, the shell's callers (below), the
+   window floating at 880×620 by its title. Fix what it finds on a `settings/vm-fixes` branch.
+3. The owner's calls still open: `hostname_get` on stdout + exit status (it shows a refused
+   hostnamectl's error as the name — kept for parity, see the net slice's notes); a "words"
+   slice (Fluent catalogue) — optional, later.
+
+**The names**
+
+- `app/Cargo.toml`: package and `[[bin]]` `ewe-settings-next` → `ewe-settings` (the lib stays
+  `ewe_settings`); `app.rs` `App::ID` `"ewe-settings-next"` → `"ewe-settings"` — the Wayland
+  app id = `StartupWMClass=ewe-settings` the shell focuses by, the single-instance bus name
+  (`org.ewe.ewe_settings`), the journal tag (`journalctl -t ewe-settings -p crit`: libewe's
+  `desktop::init` logs panics under `App::ID`) and the state folder. `App::NAME` stays
+  **`ewe Settings`** (the window title `hyprland.lua:808` floats by).
+- The state file moves with the id: `$XDG_STATE_HOME/ewe-settings-next/last-glass.json` →
+  `$XDG_STATE_HOME/ewe-settings/last-glass.json` (only dev boxes have the `-next` one; nothing
+  to migrate for users — 0.27.1 kept it in WebKit's localStorage, not carried, see Known
+  differences).
+- The scripts and this file's recipes: `target/*/ewe-settings-next` → `ewe-settings`
+  (`scripts/shots.sh` usage, `scripts/measure.sh` usage).
+
+**The package** (`PKGBUILD`)
+
+- `build()`: `cargo build --release --locked -p ewe-settings` from the workspace root — no
+  `npm ci`, no Tauri CLI (the "through the Tauri CLI, NOT bare cargo build" comment goes; there
+  is no devUrl any more). Keep `options=(!lto !debug)` (Rust LTO stays in `[profile.release]`).
+- `package()`: `install -Dm755 target/release/ewe-settings "$pkgdir/usr/bin/ewe-settings"`; keep
+  the `/usr/bin/hypr-settings` symlink, `packaging/ewe-settings.desktop` (unchanged),
+  `packaging/ewe-settings.svg`, LICENSE. The PNG icons come from
+  `src-tauri/icons/{32,64,128,256}x*.png` today: move them to `packaging/icons/` first.
+- `depends`: drop `webkit2gtk-4.1`, `gtk3`; add `wayland`, `libxkbcommon` (winit opens them with
+  dlopen, as ewe Files' PKGBUILD lists them); keep `quickshell` (`qs ipc`). The ICU data for
+  Time and place / Language / User is compiled into the binary (`icu_*` with their compiled
+  data) — no `icu` dependency. The programs it runs come with ewe and Arch as before.
+- `makedepends`: `rust cargo git` (libewe is a git dependency) — no `nodejs`, `npm`.
+- `provides`/`conflicts`/`replaces` `hypr-shell-settings` unchanged.
+- `release.yml`: the Arch container's `pacman -S` list loses `nodejs npm webkit2gtk-4.1 gtk3`;
+  the `_tag`/`pkgver` rewrite and the release asset's name (ewe-repo's `publish.yml` and
+  Komble's `first_party.rs` fetch it by name) stay.
+
+**CI** (`.github/workflows/ci.yml`): no WebKit stack and no Node; from the workspace root `cargo
+fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo
+test --workspace --locked` (the UI tests need no display; without node the parity test holds
+the Rust to `expected.json`), the token lint (`cargo ewe lint` in `app/`, libewe's devkit),
+`bash -n PKGBUILD`. `scripts/check-search.mjs` is replaced by the Rust tests (every search row
+on its page: `tests/devices.rs`, `tests/desktop.rs`, `tests/pages.rs`).
+
+**What goes, what stays**
+
+- Goes: `src-tauri/` (and the workspace's `exclude`), the Svelte page (`src/`), `index.html`,
+  `package.json`, `package-lock.json`, `vite.config.js`, `svelte.config.js`, `jsconfig.json`,
+  `components.json`; `dev-mock.html`, `scripts/mock-shots.sh`, `scripts/mock-shot.py`,
+  `scripts/vite.mock.config.js` with the page (the 0.27.1 references stay in the scratch
+  folders; regenerate from `tauri-final`). `crates/settings-core/tests/parity/run.mjs` copies
+  `src/lib/*.js`: keep it and its README pointing at `tauri-final` (the live JavaScript mode
+  then needs a checkout of the tag), `expected.json` stays the reference.
+- Stays: `crates/settings-core` (the back end and the page's logic, byte-identical generators),
+  `app/`, `packaging/`, `scripts/{shots.sh,shot.sh,side.py,measure.sh,scenes.md,demo-data.sh}`,
+  `app/demo/`.
+
+**What ewe and the shell need: nothing.** Same `/usr/bin/ewe-settings` (and `hypr-settings`),
+the same desktop entry, app id `ewe-settings`, the title `ewe Settings`, the same `--page <id>` /
+`--page=<id>` handed to the running window, the same files, the same `ewe-conf` keys and `qs ipc`
+verbs. ewe's PKGBUILD depends on `ewe-settings` (unchanged); `warmup.sh` pre-reads the binary
+(unchanged). Check each caller on the VM after the switch: Quick settings' gear, Network
+settings and Bluetooth settings (and Sound settings: lands nowhere, as today), the desktop
+menu's Change wallpaper… and Display settings, Super+comma (`ewe:settings`), `qs ipc call
+settings toggle`, the browser's spelling link (`--page=language`), the companion's open
+settings, ewe-plugin-example's widget.
+
+**Vault** (same change): `03-Components` (ewe Settings: native on libewe, the measured numbers),
+`01-Overview/Roadmap and Status.md` + `Version Ledger.md` (ewe-settings 0.28.0-beta), the Decision
+Index for the intended fixes recorded under Known differences (the revert countdown holds the
+window, the busy guards, input overrides unreadable = no writes), `Troubleshooting Knowledge.md`
++ `03-Components/libewe.md`'s Build guard (tiny-skia's cached-text clip, below), `ewe-facts.json`
+(ewe-settings' toolkit); `project-map/.vault/vault-check.sh` green.
 
 ## Status
 

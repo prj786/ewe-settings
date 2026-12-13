@@ -1228,6 +1228,7 @@ pub struct LeadRow<'a> {
     mono: bool,
     active: bool,
     dim: bool,
+    wrap: bool,
     trail: Vec<Element<'a, Message>>,
     on_press: Option<Message>,
 }
@@ -1245,6 +1246,7 @@ pub fn lead_row<'a>(
         mono: false,
         active: false,
         dim: false,
+        wrap: false,
         trail: Vec::new(),
         on_press: None,
     }
@@ -1283,6 +1285,12 @@ impl<'a> LeadRow<'a> {
         self.dim = d;
         self
     }
+    /// The description wraps (an input method's sizes) instead of ending in
+    /// "…" on one line (a network's, a device's: what 0.27.1's shots show).
+    pub fn wrap(mut self, w: bool) -> Self {
+        self.wrap = w;
+        self
+    }
     pub fn trail(mut self, e: impl Into<Element<'a, Message>>) -> Self {
         self.trail.push(e.into());
         self
@@ -1305,8 +1313,7 @@ impl<'a> LeadRow<'a> {
                     ewe::iced::font::Weight::Normal
                 })
             };
-            // `.page .ewe-row__title { white-space: normal }`
-            text(self.title_words)
+            ellipsis(self.title_words)
                 .size(s.font_md)
                 .line_height(Pixels(s.line_md))
                 .font(face)
@@ -1317,15 +1324,24 @@ impl<'a> LeadRow<'a> {
         let mut texts = Column::new().width(Length::Fill).push(title);
         let tall = !self.sub.is_empty();
         if tall {
-            texts = texts.push(
+            let class = if self.dim {
+                TextClass::Disabled
+            } else {
+                TextClass::Muted
+            };
+            let sub: Element<'a, Message> = if self.wrap {
                 styled(Type::Caption, self.sub)
-                    .class(if self.dim {
-                        TextClass::Disabled
-                    } else {
-                        TextClass::Muted
-                    })
-                    .width(Length::Fill),
-            );
+                    .class(class)
+                    .width(Length::Fill)
+                    .into()
+            } else {
+                ellipsis(self.sub)
+                    .style(Type::Caption)
+                    .class(class)
+                    .width(Length::Fill)
+                    .into()
+            };
+            texts = texts.push(sub);
         }
         let min_h = if tall { s.control_2xl } else { s.control_xl };
         let mut inner = row![self.lead, texts]
@@ -1548,13 +1564,19 @@ pub fn pick_list<'a>(
         } else {
             format!("Nothing matches “{q}”.")
         };
-        cells.push(pick_line(
-            styled(Type::Caption, words)
-                .class(TextClass::Muted)
-                .width(Length::Fill)
-                .into(),
-            false,
-        ));
+        // a dense row like the others, not a button
+        cells.push(
+            container(pick_line(
+                styled(Type::Caption, words)
+                    .class(TextClass::Muted)
+                    .width(Length::Fill)
+                    .into(),
+                false,
+            ))
+            .padding(pick_pad())
+            .width(Length::Fill)
+            .into(),
+        );
     }
     for it in items {
         cells.push(pick_row(it));
@@ -1596,6 +1618,17 @@ fn pick_line<'a>(content: Element<'a, Message>, tall: bool) -> Element<'a, Messa
     .into()
 }
 
+/// `.ewe-row--dense`'s padding (the text a pixel in, as [`Row`]).
+fn pick_pad() -> Padding {
+    let s = ewe::theme::tokens().size;
+    Padding {
+        top: s.space_xxs,
+        bottom: s.space_xxs,
+        left: s.space_s - NUDGE,
+        right: s.space_s,
+    }
+}
+
 fn pick_row<'a>(it: Pick) -> Element<'a, Message> {
     let t = ewe::theme::tokens();
     let s = &t.size;
@@ -1627,12 +1660,7 @@ fn pick_row<'a>(it: Pick) -> Element<'a, Message> {
         ));
     }
     let b = iced_button(pick_line(line.into(), tall))
-        .padding(Padding {
-            top: s.space_xxs,
-            bottom: s.space_xxs,
-            left: s.space_s - NUDGE,
-            right: s.space_s,
-        })
+        .padding(pick_pad())
         .width(Length::Fill)
         .class(style::pick_row(it.selected))
         .on_press_maybe(it.on.clone());

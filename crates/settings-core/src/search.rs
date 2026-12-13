@@ -231,13 +231,221 @@ const NETWORK: &[Row] = &[];
 const BLUETOOTH: &[Row] = &[];
 
 /// Keyboard and mouse (with Typing in other languages).
-const INPUT: &[Row] = &[];
+const INPUT: &[Row] = &[
+    r(
+        "input",
+        "Keyboard layouts",
+        "Keyboard layouts",
+        "keyboard language layout input us georgian russian",
+    ),
+    r(
+        "input",
+        "Switch layouts with",
+        "Typing",
+        "keyboard alt shift caps toggle language",
+    ),
+    r(
+        "input",
+        "Remember the layout for each window",
+        "Typing",
+        "keyboard per window",
+    ),
+    r(
+        "input",
+        "Num Lock on at start",
+        "Typing",
+        "keyboard numlock numpad",
+    ),
+    r(
+        "input",
+        "Key repeat rate",
+        "Typing",
+        "keyboard repeat",
+    ),
+    r(
+        "input",
+        "Repeat delay",
+        "Typing",
+        "keyboard repeat",
+    ),
+    r(
+        "input",
+        "Typing in other languages",
+        "Typing in other languages",
+        "input method ime fcitx chinese japanese korean vietnamese hindi pinyin mozc hangul cjk 中文 日本語 한국어",
+    ),
+    r(
+        "input",
+        "Language options",
+        "Typing in other languages",
+        "fcitx5 configtool fuzzy pinyin dictionary candidates cloud online suggestions privacy",
+    ),
+    r(
+        "input",
+        "Pointer speed",
+        "Mouse",
+        "mouse sensitivity cursor",
+    ),
+    r(
+        "input",
+        "Acceleration",
+        "Mouse",
+        "mouse flat adaptive",
+    ),
+    r(
+        "input",
+        "Natural scrolling",
+        "Mouse",
+        "mouse reverse scroll direction",
+    ),
+    r(
+        "input",
+        "Left-handed buttons",
+        "Mouse",
+        "mouse left hand",
+    ),
+    r(
+        "input",
+        "Scroll speed",
+        "Mouse",
+        "mouse wheel",
+    ),
+    r(
+        "input",
+        "Cursor size",
+        "Cursor",
+        "pointer mouse arrow big bigger large accessibility",
+    ),
+    r(
+        "input",
+        "Cursor color",
+        "Cursor",
+        "pointer mouse arrow colour white black",
+    ),
+    r(
+        "input",
+        "Tap to click",
+        "Touchpad",
+        "touchpad trackpad tap",
+    ),
+    r(
+        "input",
+        "Natural scrolling",
+        "Touchpad",
+        "touchpad trackpad reverse scroll",
+    ),
+    r(
+        "input",
+        "Turn off while typing",
+        "Touchpad",
+        "touchpad trackpad palm",
+    ),
+    r(
+        "input",
+        "Two-finger right-click",
+        "Touchpad",
+        "touchpad trackpad clickfinger",
+    ),
+    r(
+        "input",
+        "Middle-button emulation",
+        "Touchpad",
+        "touchpad trackpad middle click",
+    ),
+    r(
+        "input",
+        "Tap and drag",
+        "Touchpad",
+        "touchpad trackpad",
+    ),
+    r(
+        "input",
+        "Drag lock",
+        "Touchpad",
+        "touchpad trackpad",
+    ),
+    r(
+        "input",
+        "Scroll speed",
+        "Touchpad",
+        "touchpad trackpad",
+    ),
+];
 
 /// Power.
-const POWER: &[Row] = &[];
+const POWER: &[Row] = &[
+    r(
+        "power",
+        "Suspend even when docked",
+        "When the lid closes",
+        "lid laptop close sleep",
+    ),
+    r("power", "Charge", "Battery", "battery percent"),
+    r("power", "Health", "Battery", "battery cycles wear"),
+    r(
+        "power",
+        "Charge limit",
+        "Battery",
+        "battery threshold 80 longevity",
+    ),
+    r(
+        "power",
+        "Brightness",
+        "Keyboard backlight",
+        "keyboard light backlight",
+    ),
+    r(
+        "power",
+        "Power profile",
+        "Performance",
+        "performance balanced power saver",
+    ),
+    r("power", "Low power mode", "On battery", "battery saver"),
+    r(
+        "power",
+        "Game mode",
+        "Gaming",
+        "game gaming games steam fps boost gamemode performance ultra",
+    ),
+    r(
+        "power",
+        "Game mode level",
+        "Gaming",
+        "ultra balanced game gaming fps performance",
+    ),
+    r(
+        "power",
+        "Turn on while a game runs",
+        "Gaming",
+        "automatic game steam gamescope",
+    ),
+    r(
+        "power",
+        "Close background apps",
+        "Gaming",
+        "game kill processes memory ram ultra",
+    ),
+];
 
 /// Screensaver.
-const SAVER: &[Row] = &[];
+const SAVER: &[Row] = &[
+    r("saver", "Screensaver", "Screensaver", "idle clock blank"),
+    r(
+        "saver",
+        "Start after",
+        "Screensaver",
+        "idle minutes timeout",
+    ),
+    r("saver", "Style", "Screensaver", "clock blank"),
+    r("saver", "Require password", "Locking", "lock password"),
+    r(
+        "saver",
+        "Lock after the screensaver starts",
+        "Locking",
+        "lock timeout",
+    ),
+    r("saver", "Preview", "", "screensaver show"),
+];
 
 // ── System (the system slice fills these) ───────────────────────────────────
 

@@ -7,7 +7,7 @@
 
 use ewe::iced::advanced::layout::{self, Layout};
 use ewe::iced::advanced::widget::{Operation, Tree};
-use ewe::iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
+use ewe::iced::advanced::{Clipboard, Renderer as _, Shell, Widget, mouse, overlay, renderer};
 use ewe::iced::{Event, Length, Point, Rectangle, Size, Vector};
 use ewe::theme::Theme;
 use ewe::{Element, Renderer};
@@ -738,7 +738,19 @@ impl<Message> Widget<Message, Theme, Renderer> for Fit<'_, Message> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        if let Some(l) = layout.children().nth(1) {
+        let Some(l) = layout.children().nth(1) else {
+            return;
+        };
+        // iced_tiny_skia draws cached text (the pick list's value and its
+        // chevron) without a clip mask whenever the widget's clip bounds lie
+        // within the layer — so a select scrolled half out of the page drew
+        // its value over the page's header. In a layer of its own (its
+        // visible part) the page's viewport is no longer "within", and the
+        // text is cut to the layer.
+        let Some(visible) = l.bounds().intersection(viewport) else {
+            return;
+        };
+        renderer.with_layer(visible, |renderer| {
             self.inner.as_widget().draw(
                 &tree.children[1],
                 renderer,
@@ -748,7 +760,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Fit<'_, Message> {
                 cursor,
                 viewport,
             );
-        }
+        });
     }
 
     fn overlay<'b>(

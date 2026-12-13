@@ -472,7 +472,321 @@ fn cases_net() -> Vec<Value> {
 
 /// devices: input (parseInputBlocks, inputLua, deviceLua, KB_*), hypridle.
 fn cases_devices() -> Vec<Value> {
-    vec![]
+    let mut c: Vec<Value> = Vec::new();
+    let mut add = |v: Value| c.push(v);
+    for k in [
+        "INPUT_DEFAULTS",
+        "INPUT_OPTIONS",
+        "KB_VARIANTS",
+        "GRP_OPTIONS",
+        "KB_PRESETS",
+    ] {
+        add(json!({ "name": format!("devices-const-{k}"), "const": format!("hypr.{k}") }));
+    }
+
+    // ── the input settings: hyprctl's --batch answer over the current values
+    let defaults = json!({ "kb_layout": "us", "kb_variant": "", "kb_options": "", "repeat_rate": 25,
+        "repeat_delay": 600, "numlock_by_default": false, "sensitivity": 0, "accel_profile": "",
+        "natural_scroll": false, "left_handed": false, "scroll_factor": 1, "tp_natural_scroll": true,
+        "tp_tap": true, "tp_dwt": true, "tp_clickfinger": false, "tp_scroll_factor": 1, "tp_mbe": false,
+        "tp_drag_lock": false, "tp_tap_drag": true });
+    let set = |b: &[&str]| {
+        b.iter()
+            .map(|x| format!("{x}\nset: true"))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    };
+    // mock-shots.sh's input-layouts answer, and the same with odd blocks
+    let shots = set(&[
+        "str: us,ge",
+        "str: ,ergonomic",
+        "str: grp:alt_shift_toggle",
+        "int: 35",
+        "int: 300",
+        "int: 1",
+        "float: 0.200000",
+        "str: [[EMPTY]]",
+        "int: 0",
+        "int: 0",
+        "float: 1.000000",
+        "int: 1",
+        "int: 1",
+        "int: 1",
+        "int: 0",
+        "float: 1.000000",
+        "int: 0",
+        "int: 0",
+        "int: 1",
+    ]);
+    let batches: Vec<(&str, String)> = vec![
+        ("shots", shots.clone()),
+        ("empty", String::new()),
+        ("blank-lines", "\n\n  \n\t\n".into()),
+        ("short", "str: de\nset: true\n".into()),
+        ("negative", set(&["str: fr", "str: ", "str: caps:escape,grp:win_space_toggle", "int: -5",
+            "int: 0x1F4", "bool: true", "float: -0.75", "str: flat", "bool: 1", "bool:  false ",
+            "float: 2.500000e+00", "int: 12abc", "float: .5", "int: ", "float: NaN", "float: Infinity",
+            "int: 1e3", "bool: yes", "custom type: 1"])),
+        ("crlf", "str: us\r\nset: true\r\n\r\nint:\r40\n\nint: 25\r\n\nstr: [[EMPTY]]\n".into()),
+        ("words", "no such option\n\nset: false\n\nerror: 'input:kb_options' no such option\n\nstr:\tgb\n".into()),
+        ("locale", set(&["str: ქართული", "str: \u{a0}x", "str: grp:caps_toggle", "int: \u{3000}44",
+            "int: ٣", "bool: \u{a0}true", "float: 0,5"])),
+        ("extra-blocks", format!("{shots}\n\nint: 99\nset: true\n\nint: 98")),
+        ("separators", "str: ge\n \t \n \nint: 30\n\n\n\nint: 200\n\u{2028}\nint: 1".into()),
+    ];
+    for (n, text) in &batches {
+        for (cn, cur) in [
+            ("defaults", defaults.clone()),
+            ("none", json!({})),
+            ("null", Value::Null),
+        ] {
+            add(
+                json!({ "name": format!("parseInputBlocks-{n}-{cn}"), "fn": "hypr.parseInputBlocks", "args": [text, cur] }),
+            );
+        }
+    }
+    // inputLua: the values as the page holds them, hyprctl's types, odd ones
+    let mut inputs = vec![
+        ("defaults", defaults.clone()),
+        (
+            "shots",
+            json!({ "kb_layout": "us,ge", "kb_variant": ",ergonomic", "kb_options": "grp:alt_shift_toggle",
+            "repeat_rate": 35, "repeat_delay": 300, "numlock_by_default": 1, "sensitivity": 0.2, "accel_profile": "",
+            "natural_scroll": 0, "left_handed": 0, "scroll_factor": 1, "tp_natural_scroll": 1, "tp_tap": 1,
+            "tp_dwt": 1, "tp_clickfinger": 0, "tp_scroll_factor": 1, "tp_mbe": 0, "tp_drag_lock": 0, "tp_tap_drag": 1 }),
+        ),
+        (
+            "flat",
+            json!({ "kb_layout": "de", "kb_variant": "nodeadkeys", "kb_options": "", "repeat_rate": 80,
+            "repeat_delay": 150, "numlock_by_default": true, "sensitivity": -0.35, "accel_profile": "flat",
+            "natural_scroll": true, "left_handed": true, "scroll_factor": 0.30000000000000004,
+            "tp_natural_scroll": false, "tp_tap": false, "tp_dwt": false, "tp_clickfinger": true,
+            "tp_scroll_factor": 2.9, "tp_mbe": true, "tp_drag_lock": true, "tp_tap_drag": false }),
+        ),
+        (
+            "quotes",
+            json!({ "kb_layout": "us\"x", "kb_variant": "a\\b", "kb_options": "grp:\"q\"",
+            "accel_profile": "ad\"aptive", "sensitivity": "0.5", "repeat_rate": "25", "scroll_factor": 1e-7 }),
+        ),
+        ("missing", json!({})),
+        (
+            "types",
+            json!({ "kb_layout": 5, "kb_variant": null, "kb_options": [1, 2], "repeat_rate": 1e21,
+            "repeat_delay": 600.5, "accel_profile": 0, "sensitivity": -0.0, "numlock_by_default": "false",
+            "scroll_factor": 123456789012345680000.0, "tp_scroll_factor": 0.1 }),
+        ),
+        (
+            "null-accel",
+            json!({ "accel_profile": null, "kb_layout": "ქართული" }),
+        ),
+    ];
+    inputs.push(("big", json!({ "repeat_rate": 1e-7, "repeat_delay": 9007199254740993.0, "sensitivity": 1.0000000000000002 })));
+    for (n, p) in &inputs {
+        add(json!({ "name": format!("inputLua-{n}"), "fn": "hypr.inputLua", "args": [p] }));
+        add(json!({ "name": format!("kbActiveList-{n}"), "fn": "hypr.kbActiveList", "args": [p] }));
+    }
+    for (n, inp) in [
+        (
+            "spaces",
+            json!({ "kb_layout": " us , ge ,, ru", "kb_variant": " , ergonomic,phonetic, x" }),
+        ),
+        ("empty", json!({ "kb_layout": "", "kb_variant": "" })),
+        (
+            "commas",
+            json!({ "kb_layout": ",,", "kb_variant": "a,b,c" }),
+        ),
+        (
+            "more-variants",
+            json!({ "kb_layout": "us", "kb_variant": "intl,dvorak" }),
+        ),
+        (
+            "unicode-space",
+            json!({ "kb_layout": "\u{a0}us\u{3000},ge", "kb_variant": "\u{feff}" }),
+        ),
+    ] {
+        add(
+            json!({ "name": format!("kbActiveList-{n}"), "fn": "hypr.kbActiveList", "args": [inp] }),
+        );
+    }
+    // deviceLua: one device's overrides, only the keys it has
+    for (i, (name, o)) in [
+        ("logitech-mx-master-3", json!({ "sensitivity": -0.4 })),
+        ("logitech-mx-master-3", json!({ "sensitivity": 0.25, "natural_scroll": true, "left_handed": false, "accel_profile": "flat" })),
+        ("elan \"touchpad\"", json!({ "accel_profile": "" })),
+        ("a\\b", json!({ "natural_scroll": 0, "left_handed": 1, "accel_profile": "adaptive" })),
+        ("x", json!({})),
+        ("x", json!({ "sensitivity": null, "natural_scroll": null, "accel_profile": null })),
+        ("x", json!({ "sensitivity": "0.5", "accel_profile": 7, "extra": true })),
+        ("ქართული", json!({ "sensitivity": 1e-7 })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        add(json!({ "name": format!("deviceLua-{i}"), "fn": "hypr.deviceLua", "args": [name, o] }));
+    }
+    for (i, n) in [
+        "elan-touchpad",
+        "SynPS/2 Synaptics TouchPad",
+        "logitech-mx-master-3",
+        "bcm5974",
+        "Apple Inc. Magic Trackpad",
+        "alps-glidepoint",
+        "TOUCHPADX",
+        "",
+        "touch pad",
+        "ſynaptics trackpad",
+        "ΤOUCHPAD",
+    ]
+    .iter()
+    .enumerate()
+    {
+        add(
+            json!({ "name": format!("isTouchpadName-{i}"), "fn": "hypr.isTouchpadName", "args": [n] }),
+        );
+    }
+
+    // ── the idle timeline: what the page sends, and what a hand-edited
+    // user-theme.json can hold
+    let savers = vec![
+        (
+            "off",
+            json!({ "enabled": false, "min": 5, "style": "clock", "lock": false, "lockAfterMin": 5 }),
+        ),
+        (
+            "on",
+            json!({ "enabled": true, "min": 5, "style": "clock", "lock": false, "lockAfterMin": 5 }),
+        ),
+        (
+            "lock",
+            json!({ "enabled": true, "min": 10, "style": "clock", "lock": true, "lockAfterMin": 5 }),
+        ),
+        (
+            "never",
+            json!({ "enabled": true, "min": 15, "style": "blank", "lock": false, "lockAfterMin": 0 }),
+        ),
+        (
+            "one",
+            json!({ "enabled": true, "min": 1, "style": "clock", "lock": false, "lockAfterMin": 1 }),
+        ),
+        (
+            "sixty",
+            json!({ "enabled": true, "min": 60, "style": "clock", "lock": false, "lockAfterMin": 30 }),
+        ),
+        (
+            "odd-min",
+            json!({ "enabled": true, "min": 0.75, "lock": false, "lockAfterMin": 2.5 }),
+        ),
+        ("tiny", json!({ "enabled": true, "min": 0.1, "lock": true })),
+        (
+            "strings",
+            json!({ "enabled": "yes", "min": "7", "lock": "", "lockAfterMin": "3" }),
+        ),
+        (
+            "string-both",
+            json!({ "enabled": 1, "min": "5", "lockAfterMin": "5" }),
+        ),
+        ("missing", json!({ "enabled": true })),
+        ("empty", json!({})),
+        (
+            "negative",
+            json!({ "enabled": true, "min": -3, "lockAfterMin": -1 }),
+        ),
+        (
+            "null",
+            json!({ "enabled": true, "min": null, "lockAfterMin": null }),
+        ),
+        (
+            "array",
+            json!({ "enabled": true, "min": [4], "lockAfterMin": [2] }),
+        ),
+        (
+            "object",
+            json!({ "enabled": true, "min": {}, "lockAfterMin": 5 }),
+        ),
+        (
+            "bool",
+            json!({ "enabled": true, "min": true, "lockAfterMin": false }),
+        ),
+    ];
+    for (n, sv) in &savers {
+        for low in [false, true] {
+            let l = if low { "battery" } else { "ac" };
+            add(
+                json!({ "name": format!("hypridleConfText-{n}-{l}"), "fn": "hypr.hypridleConfText", "args": [sv, low] }),
+            );
+            add(
+                json!({ "name": format!("idlePolicyText-{n}-{l}"), "fn": "hypr.idlePolicyText", "args": [sv, low] }),
+            );
+        }
+    }
+
+    // ── the flows the pages share (overrides.js): the cursor, the prefs
+    let theme = json!({ "accent": "#eeb407", "colorScheme": "light", "saver": { "enabled": false, "min": 5, "extra": 1 } });
+    for (n, steps, answers) in [
+        (
+            "cursor-size",
+            json!([{ "flow": "overrides.setCursor", "args": [{ "cursorSize": 36 }] }]),
+            json!({ "write_prefs": "$merge_prefs" }),
+        ),
+        (
+            "cursor-color",
+            json!([{ "flow": "overrides.setCursor", "args": [{ "cursorColor": "white" }] }]),
+            json!({ "write_prefs": "$merge_prefs" }),
+        ),
+        (
+            "cursor-refused",
+            json!([{ "flow": "overrides.setCursor", "args": [{ "cursorSize": 60 }] }]),
+            json!({ "write_prefs": { "$error": "ewe-conf: cursor size 60 is not one Mocu draws" } }),
+        ),
+        (
+            "cursor-script-fails",
+            json!([{ "flow": "overrides.setCursor", "args": [{ "cursorSize": 48 }] }]),
+            json!({ "write_prefs": "$merge_prefs", "apply_colorscheme": { "$error": "accent must be a hex colour" } }),
+        ),
+        (
+            "power-prefs",
+            json!([
+            { "flow": "overrides.setPrefs", "args": [{ "lidDockedSuspend": true }] },
+            { "flow": "overrides.setPrefs", "args": [{ "gameLevel": "balanced" }] },
+            { "flow": "overrides.setPrefs", "args": [{ "gameAuto": false }] },
+            { "flow": "overrides.setPrefs", "args": [{ "lowPowerEnabled": false }] }]),
+            json!({ "write_prefs": "$merge_prefs" }),
+        ),
+        (
+            "saver-prefs",
+            json!([{ "flow": "overrides.setPrefs", "args": [{ "saver": { "enabled": true, "min": 5, "extra": 1, "style": "clock", "lock": false, "lockAfterMin": 5 } }] }]),
+            json!({ "write_prefs": "$merge_prefs" }),
+        ),
+    ] {
+        add(
+            json!({ "name": format!("flow-devices-{n}"), "steps": steps, "prefs": theme, "file": theme, "answers": answers }),
+        );
+    }
+
+    // ── Find a setting over the three pages' rows
+    for q in [
+        "keyboard",
+        "scroll",
+        "natural scrolling",
+        "touchpad",
+        "battery",
+        "lock",
+        "game",
+        "中文",
+        "pinyin",
+        "screensaver",
+        "preview",
+        "cursor",
+        "mouse speed",
+        "charge limit",
+        "idle",
+        "power",
+        "layout",
+        "caps",
+    ] {
+        add(json!({ "name": format!("search-devices-{q}"), "search": q }));
+    }
+    c
 }
 
 /// system: APP_CATS and what Default apps, Time and place, Language and User
@@ -488,8 +802,24 @@ fn call_desktop(_name: &str, _args: &[Value]) -> Option<Val> {
 fn call_net(_name: &str, _args: &[Value]) -> Option<Val> {
     None
 }
-fn call_devices(_name: &str, _args: &[Value]) -> Option<Val> {
-    None
+fn call_devices(name: &str, args: &[Value]) -> Option<Val> {
+    use settings_core::hypr::{idle, input};
+    let a = |i: usize| args.get(i).map(arg).unwrap_or(Val::Null);
+    Some(match name {
+        "hypr.parseInputBlocks" => input::parse_input_blocks(&a(0).to_js_string(), &a(1)),
+        "hypr.inputLua" => s(input::input_lua(&a(0))),
+        "hypr.deviceLua" => s(input::device_lua(&a(0).to_js_string(), &a(1))),
+        "hypr.isTouchpadName" => Val::Bool(input::is_touchpad_name(&a(0).to_js_string())),
+        "hypr.kbActiveList" => Val::Arr(
+            input::kb_active_list(&a(0))
+                .into_iter()
+                .map(|l| Val::from_pairs([("code", s(l.code)), ("variant", s(l.variant))]))
+                .collect(),
+        ),
+        "hypr.hypridleConfText" => s(idle::hypridle_conf_text(&a(0), a(1).truthy())),
+        "hypr.idlePolicyText" => s(idle::idle_policy_text(&a(0), a(1).truthy())),
+        _ => return None,
+    })
 }
 fn call_system(_name: &str, _args: &[Value]) -> Option<Val> {
     None
@@ -502,8 +832,34 @@ fn constant_desktop(_name: &str) -> Option<Val> {
 fn constant_net(_name: &str) -> Option<Val> {
     None
 }
-fn constant_devices(_name: &str) -> Option<Val> {
-    None
+fn constant_devices(name: &str) -> Option<Val> {
+    use settings_core::hypr::input;
+    let strs = |l: &[&str]| Val::Arr(l.iter().map(|x| s(*x)).collect());
+    Some(match name {
+        "hypr.INPUT_DEFAULTS" => input::input_defaults(),
+        "hypr.INPUT_OPTIONS" => Val::Arr(
+            input::INPUT_OPTIONS
+                .iter()
+                .map(|(o, k)| strs(&[o, k]))
+                .collect(),
+        ),
+        "hypr.KB_VARIANTS" => {
+            Val::from_pairs(input::KB_VARIANTS.iter().map(|(c, v)| (*c, strs(v))))
+        }
+        "hypr.GRP_OPTIONS" => Val::Arr(
+            input::GRP_OPTIONS
+                .iter()
+                .map(|(l, v)| Val::from_pairs([("label", s(*l)), ("value", s(*v))]))
+                .collect(),
+        ),
+        "hypr.KB_PRESETS" => Val::Arr(
+            input::KB_PRESETS
+                .iter()
+                .map(|(c, n)| Val::from_pairs([("c", s(*c)), ("n", s(*n))]))
+                .collect(),
+        ),
+        _ => return None,
+    })
 }
 fn constant_system(_name: &str) -> Option<Val> {
     None

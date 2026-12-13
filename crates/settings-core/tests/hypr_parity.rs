@@ -91,6 +91,8 @@ fn batch_answers() -> Vec<(&'static str, &'static str)> {
         ("short", "int: 7\n"),
         ("empty", ""),
         ("words", "no such option\n\nstr: \n\nfloat: x\n"),
+        // a hex-looking number: the match is "0" (parseInt alone reads 16)
+        ("hex", "int: 0x10\n\nint: 0x7\n\nint: -0x2\n\nint: 0X1F\n\nstr: dwindle\n\nfloat: 0.5\n"),
     ]
 }
 
@@ -99,15 +101,30 @@ fn cases() -> Vec<Value> {
     let mut add = |v: Value| c.push(v);
 
     // ── helpers and tables ──────────────────────────────────────────────
-    for (i, s) in [r#"a\b"c"#, "plain", "", r#"\\"#, "ქართული \"q\""]
-        .iter()
-        .enumerate()
+    for (i, s) in [
+        r#"a\b"c"#,
+        "plain",
+        "",
+        r#"\\"#,
+        "ქართული \"q\"",
+        "😀\u{1f1ec}\u{1f1ea}",
+    ]
+    .iter()
+    .enumerate()
     {
         add(json!({ "name": format!("luaEsc-{i}"), "fn": "hypr.luaEsc", "args": [s] }));
     }
-    for (i, s) in ["#3584e4", "#ff3584e4", "3584e4", "##ab", "", "#12345678x"]
-        .iter()
-        .enumerate()
+    for (i, s) in [
+        "#3584e4",
+        "#ff3584e4",
+        "3584e4",
+        "##ab",
+        "",
+        "#12345678x",
+        "#123456789abcdef01",
+    ]
+    .iter()
+    .enumerate()
     {
         add(json!({ "name": format!("hex6-{i}"), "fn": "hypr.hex6", "args": [s] }));
     }
@@ -507,6 +524,24 @@ fn cases_desktop() -> Vec<Value> {
         json!({ "name": "modeMapFor-none", "fn": "hypr.modeMapFor", "args": [null, { "mode": "1024x768@60.00" }] }),
     );
     add(json!({ "name": "modeMapFor-empty", "fn": "hypr.modeMapFor", "args": [{}, {}] }));
+    // more than twenty resolutions with a "preferred" seed: the order of the
+    // list the page offers (its sort, its cut)
+    let many: Vec<String> = (0..24)
+        .map(|i| {
+            format!(
+                "{}x{}@{}.00Hz",
+                3840 - i * 120,
+                2160 - i * 60,
+                60 + (i % 3) * 30
+            )
+        })
+        .collect();
+    let crowd = json!({ "name": "DP-3", "width": 3840, "height": 2160, "refreshRate": 60.0, "availableModes": many });
+    for seed in ["preferred", "1920x1080@60.00", "highres"] {
+        add(
+            json!({ "name": format!("modeMapFor-crowd-{seed}"), "fn": "hypr.modeMapFor", "args": [crowd, { "mode": seed }] }),
+        );
+    }
     for (i, mode) in [
         "2880x1800@120.00",
         "1280x720",
@@ -888,6 +923,10 @@ fn cases_devices() -> Vec<Value> {
             "int: ٣", "bool: \u{a0}true", "float: 0,5"])),
         ("extra-blocks", format!("{shots}\n\nint: 99\nset: true\n\nint: 98")),
         ("separators", "str: ge\n \t \n \nint: 30\n\n\n\nint: 200\n\u{2028}\nint: 1".into()),
+        // JavaScript's number edges: past f64, past 2^53, 17+ hex digits
+        ("edges", set(&["str: us", "str: ", "str: ", "int: 123456789012345678901",
+            "int: 9007199254740993", "int: 0x123456789abcdef01", "float: 1e400", "str: 😀x",
+            "int: -1e400", "bool: 1e400", "float: -0.0", "float: 4.9e-325"])),
     ];
     for (n, text) in &batches {
         for (cn, cur) in [
@@ -1061,6 +1100,15 @@ fn cases_devices() -> Vec<Value> {
         (
             "bool",
             json!({ "enabled": true, "min": true, "lockAfterMin": false }),
+        ),
+        // `Number([null])` is 0, not NaN (`timeout = NaN` would break hypridle)
+        (
+            "array-null",
+            json!({ "enabled": true, "min": [null], "lockAfterMin": [null] }),
+        ),
+        (
+            "array-nested",
+            json!({ "enabled": true, "min": [[7]], "lockAfterMin": ["3"] }),
         ),
     ];
     for (n, sv) in &savers {

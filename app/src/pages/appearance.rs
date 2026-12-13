@@ -150,6 +150,8 @@ pub struct Out {
 pub enum Msg {
     Loaded(Box<Ran<Out>>),
     Blur(bool),
+    /// The last Glass opacity, read off the UI thread.
+    LastGlass(Option<f64>),
     Apply(String, String),
     Export(String, String),
     Duplicate(String),
@@ -229,10 +231,16 @@ async fn load_schemes(api: &settings_core::api::Api) -> Schemes {
     Schemes { list, detail }
 }
 
-pub fn open(st: &mut State, cx: &mut Cx) -> Task<Message> {
-    if !cx.demo {
-        st.last_glass = ewe::desktop::app_state().load::<f64>("last-glass");
-    }
+pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
+    // the state file is read (and written) as a task, never on the UI thread
+    let last = if cx.demo {
+        Task::none()
+    } else {
+        Task::perform(
+            async { ewe::desktop::app_state().load::<f64>("last-glass") },
+            |v| m(Msg::LastGlass(v)),
+        )
+    };
     let api = cx.api.clone();
     let blur = Task::perform(
         async move { api.blur_available().await.unwrap_or(true) },
@@ -244,7 +252,7 @@ pub fn open(st: &mut State, cx: &mut Cx) -> Task<Message> {
             ..Out::default()
         });
     });
-    Task::batch([blur, load])
+    Task::batch([last, blur, load])
 }
 
 fn current(st: &State) -> Option<&Scheme> {
@@ -313,14 +321,20 @@ fn conf_job(st: &mut State, cx: &Cx, key: &'static str, value: Value) -> Task<Me
 }
 
 /// Remember an opacity Glass can return to (`ewe-settings.lastGlass`).
-fn remember_glass(st: &mut State, cx: &Cx) {
+fn remember_glass(st: &mut State, cx: &Cx) -> Task<Message> {
     let pct = look::glass_pct(&cx.input());
     if look::remembers(pct) && st.last_glass != Some(pct) {
         st.last_glass = Some(pct);
         if !cx.demo {
-            let _ = ewe::desktop::app_state().save("last-glass", &pct);
+            return Task::perform(
+                async move {
+                    let _ = ewe::desktop::app_state().save("last-glass", &pct);
+                },
+                |_| Message::Nothing,
+            );
         }
     }
+    Task::none()
 }
 
 pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
@@ -331,11 +345,17 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 st.schemes = s.list;
                 st.detail.extend(s.detail);
             }
-            remember_glass(st, cx);
-            Task::none()
+            remember_glass(st, cx)
         }
         Msg::Blur(b) => {
             st.blur_ok = Some(b);
+            Task::none()
+        }
+        Msg::LastGlass(v) => {
+            // one remembered while the read was out stands
+            if st.last_glass.is_none() {
+                st.last_glass = v;
+            }
             Task::none()
         }
         Msg::Apply(slug, name) => {
@@ -600,7 +620,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 }
             }
             st.glass.settle(look::glass_pct(&cx.input()));
-            remember_glass(st, cx);
+            tasks.push(remember_glass(st, cx));
             Task::batch(tasks)
         }
     }
@@ -999,9 +1019,14 @@ fn scheme_card<'a>(st: &'a State, sc: &'a Scheme, busy: bool) -> Element<'a, Mes
             "Built in",
         ));
     }
-    let meta =
-        container(row![space().width(1).height(s.control_sm), meta].align_y(Alignment::Center))
-            .padding(Padding::from([0.0, s.space_xxs]));
+    let meta = container(
+        row![
+            space().width(crate::parts::STRUT).height(s.control_sm),
+            meta
+        ]
+        .align_y(Alignment::Center),
+    )
+    .padding(Padding::from([0.0, s.space_xxs]));
     let body = column![preview, meta]
         .spacing(s.space_s)
         .width(Length::Fill);

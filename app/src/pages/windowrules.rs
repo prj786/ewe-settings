@@ -194,12 +194,13 @@ fn commit_class(st: &mut State, cx: &Cx) -> Task<Message> {
         return Task::none();
     };
     let t = js::trim(&text);
-    let klass = if t.is_empty() {
-        r.get("class").cloned().unwrap_or_default()
-    } else {
-        Val::Str(t.to_string())
-    };
-    patch(st, cx, i, "class", klass)
+    // blank (the class it had stays) or the same class: nothing to save, no
+    // `hyprctl reload`
+    let same = r.get("class").is_some_and(|c| c.to_js_string() == t);
+    if t.is_empty() || same {
+        return Task::none();
+    }
+    patch(st, cx, i, "class", Val::Str(t.to_string()))
 }
 
 pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
@@ -478,7 +479,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 top: s.space_xs,
                 bottom: s.space_xs,
                 right: s.space_s,
-                left: s.space_s - 1.0,
+                left: s.space_s - crate::parts::NUDGE,
             }));
         }
         g

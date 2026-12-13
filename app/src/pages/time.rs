@@ -80,6 +80,10 @@ pub struct State {
     /// The regions' examples at the minute they were written for (a view
     /// runs on every redraw; ICU's formatters are built once a minute).
     examples: RefCell<Examples>,
+    /// The clock's words for (tag, moment) and the week's start for a code:
+    /// ICU's formatters are built once per locale and moment, not per frame.
+    clock: RefCell<Option<(String, Moment, String)>>,
+    week: RefCell<Option<(String, String)>>,
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +155,37 @@ impl State {
             .entry((code.to_string(), short))
             .or_insert_with(|| intl::example(code, minute, short, default))
             .clone()
+    }
+
+    /// "date, time" as the region writes it, remembered for the moment.
+    fn clock_text(&self, now: Moment, tag: &str) -> String {
+        let mut memo = self.clock.borrow_mut();
+        if let Some((t, at, words)) = memo.as_ref()
+            && t == tag
+            && *at == now
+        {
+            return words.clone();
+        }
+        let words = format!(
+            "{}, {}",
+            intl::date_text(now, tag),
+            intl::time_text(now, tag)
+        );
+        *memo = Some((tag.to_string(), now, words.clone()));
+        words
+    }
+
+    /// The week's first day for `code`, remembered.
+    fn week_of(&self, code: &str) -> String {
+        let mut memo = self.week.borrow_mut();
+        if let Some((c, w)) = memo.as_ref()
+            && c == code
+        {
+            return w.clone();
+        }
+        let w = intl::week_start(code);
+        *memo = Some((code.to_string(), w.clone()));
+        w
     }
 
     fn auto(&self) -> bool {
@@ -487,14 +522,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let synced = flag(info, "ntpSynced", false);
     let clock = group("Clock")
         .first(cx.shell_up)
-        .row(kv(
-            "Date and time",
-            format!(
-                "{}, {}",
-                intl::date_text(now, &tag),
-                intl::time_text(now, &tag)
-            ),
-        ))
+        .row(kv("Date and time", st.clock_text(now, &tag)))
         .row(toggle_row(
             "Network time",
             if ntp {
@@ -580,7 +608,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let code = st.fmt_code();
     if !code.is_empty() {
         fmts = fmts.row(kv("Example", st.example(&code, now, false, &default)));
-        let week = intl::week_start(&code);
+        let week = st.week_of(&code);
         if !week.is_empty() {
             fmts = fmts.row(kv("Calendar", week));
         }

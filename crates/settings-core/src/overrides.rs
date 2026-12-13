@@ -85,7 +85,10 @@ fn first_int(block: &str) -> Option<f64> {
     for i in 0..b.len() {
         let digit_at = |k: usize| b.get(k).is_some_and(u8::is_ascii_digit);
         if digit_at(i) || (b[i] == b'-' && digit_at(i + 1)) {
-            return Some(js::parse_int(&block[i..]));
+            // only the match (`m[0]`): "0x10" is "0", not parseInt's hex 16
+            let start = if b[i] == b'-' { i + 1 } else { i };
+            let end = (start..b.len()).find(|&k| !digit_at(k)).unwrap_or(b.len());
+            return Some(js::parse_int(&block[i..end]));
         }
     }
     None
@@ -325,6 +328,19 @@ fn color_scheme(prefs: &Value) -> String {
     }
 }
 
+/// The accent as `apply_colorscheme` takes it. Tauri's invoke refused
+/// anything but a string, so a number in a hand-edited user-theme.json
+/// (`"accent": 123456`) never reached colorscheme.sh — `String(v)` must not
+/// smuggle it through as "123456" here either.
+fn accent_arg(st: &Stores) -> Result<String, String> {
+    match st.prefs.get("accent") {
+        Some(v) if !v.is_string() && Val::from_value(v).truthy() => {
+            Err("accent must be a hex colour".into())
+        }
+        _ => Ok(st.effective_accent()),
+    }
+}
+
 /// `setAccent(hex)`: prefs, the border tint, then GTK/Qt (colorscheme.sh).
 pub async fn set_accent(
     api: &Api,
@@ -334,7 +350,7 @@ pub async fn set_accent(
 ) -> Result<(), String> {
     set_prefs(api, st, json!({ "accent": hex })).await?;
     apply_border(api, st, fx).await?;
-    api.apply_colorscheme(color_scheme(&st.prefs), st.effective_accent())
+    api.apply_colorscheme(color_scheme(&st.prefs), accent_arg(st)?)
         .await
 }
 
@@ -347,7 +363,7 @@ pub async fn set_cursor(
     patch: Value,
 ) -> Result<(), String> {
     set_prefs(api, st, patch).await?;
-    api.apply_colorscheme(color_scheme(&st.prefs), st.effective_accent())
+    api.apply_colorscheme(color_scheme(&st.prefs), accent_arg(st)?)
         .await?;
     fx.applied("Cursor changed");
     Ok(())
@@ -361,7 +377,7 @@ pub async fn set_color_scheme(
     mode: &str,
 ) -> Result<(), String> {
     set_prefs(api, st, json!({ "colorScheme": mode })).await?;
-    api.apply_colorscheme(mode.to_string(), st.effective_accent())
+    api.apply_colorscheme(mode.to_string(), accent_arg(st)?)
         .await?;
     fx.applied("Applied to GTK/Qt apps");
     Ok(())
@@ -390,10 +406,24 @@ mod tests {
         // nothing answered: the store as it was
         assert_eq!(parse_layout("", &Layout::default()), Layout::default());
         assert_eq!(first_int("custom type: -3"), Some(-3.0));
+        // the match only (`/-?\d+/`): parseInt would read "0x10" as 16
+        assert_eq!(first_int("int: 0x10"), Some(0.0));
+        assert_eq!(first_int("int: -0x10"), Some(-0.0));
         assert_eq!(
             layout_value(&l).to_string(),
             r#"{"border_size":2,"column_width":0.6,"gaps_in":5,"gaps_out":10,"mode":"scrolling","rounding":8}"#
         );
+    }
+
+    #[test]
+    fn a_number_for_an_accent_never_reaches_colorscheme() {
+        let mut st = Stores::default();
+        st.set_prefs(json!({ "accent": 123456 }));
+        assert!(accent_arg(&st).is_err());
+        st.set_prefs(json!({ "accent": "#3584e4" }));
+        assert_eq!(accent_arg(&st).unwrap(), "#3584e4");
+        st.set_prefs(json!({ "accent": 0 }));
+        assert_eq!(accent_arg(&st).unwrap(), "");
     }
 
     #[test]

@@ -412,6 +412,26 @@ fn a_rules_class_is_edited_under_its_name() {
         a.pages.windowrules.rules[1].get("class"),
         Some(&Val::from("kitty"))
     );
+    // blank (or the class it had, spaces around it) writes nothing, reloads
+    // nothing
+    assert!(
+        tap.names().is_empty(),
+        "a blank edit saved {:?}",
+        tap.names()
+    );
+    run.send(&mut a, &core, rules(windowrules::Msg::Edit(1)));
+    run.send(
+        &mut a,
+        &core,
+        rules(windowrules::Msg::ClassInput(" kitty ".into())),
+    );
+    run.send(&mut a, &core, rules(windowrules::Msg::ClassSubmit));
+    run.settle(&mut a, &core, SOON);
+    assert!(
+        tap.names().is_empty(),
+        "the same class saved {:?}",
+        tap.names()
+    );
     // unchanged: no change event, no write
     tap.take();
     run.send(&mut a, &core, rules(windowrules::Msg::Edit(2)));
@@ -598,7 +618,16 @@ fn shortcuts_group_by_heading_and_hide_plugins_that_are_off() {
     let mut ui = test::app(&a, &core);
     assert!(ui.has_text("Screenshot of the focused window (ewe.screenshot)"));
     drop(ui);
+    // the plain demo answers dev-mock's two groups (the page opens filled)
     let tap = Tap::new(Demo::new(true));
+    let (a, core, _run) = on(PageId::Shortcuts, &tap);
+    {
+        let mut ui = test::app(&a, &core);
+        assert!(ui.has_text("Close the window"));
+    }
+    // no file: the empty state
+    let tap = Tap::new(Demo::new(true));
+    tap.answer("read_config", Ok(json!("")));
     let (a, core, _run) = on(PageId::Shortcuts, &tap);
     let mut ui = test::app(&a, &core);
     assert!(ui.has_text("No shortcuts to show"));
@@ -1078,4 +1107,53 @@ fn every_desktop_search_row_is_on_its_page() {
             );
         }
     }
+}
+
+#[test]
+fn the_revert_countdown_keeps_the_window_on_displays() {
+    let tap = Tap::new(Demo::new(true));
+    let (mut a, core, mut run) = on(PageId::Displays, &tap);
+    run.send(
+        &mut a,
+        &core,
+        disp(displays::Msg::Risky(
+            "DP-1".into(),
+            Val::from_pairs([("transform", Val::Num(1.0))]),
+        )),
+    );
+    run.run(&mut a, &core, SOON, |a| a.pages.displays.revert.is_some());
+    // the rail, Ctrl+2, a Find result, `ewe-settings --page network`
+    run.send(&mut a, &core, Message::Go(PageId::Network));
+    run.send(&mut a, &core, Message::Shortcut(PageId::Wallpaper));
+    run.send(
+        &mut a,
+        &core,
+        Message::Find(ewe_settings::find::FindMsg::Query("wifi".into())),
+    );
+    run.send(
+        &mut a,
+        &core,
+        Message::Find(ewe_settings::find::FindMsg::Submit),
+    );
+    let l = ewe_settings::launch::Launch {
+        page: Some(PageId::Network),
+        ..Default::default()
+    };
+    run.send(&mut a, &core, Message::Activated(Box::new(l)));
+    assert_eq!(a.cx.page, PageId::Displays);
+    assert!(a.pages.displays.revert.is_some(), "the dialog stays up");
+    // the countdown still reverts at 0, then the window may leave
+    tap.take();
+    run.send(
+        &mut a,
+        &core,
+        disp(displays::Msg::Tick(
+            Instant::now() + Duration::from_secs(11),
+        )),
+    );
+    assert!(a.pages.displays.revert.is_none());
+    run.settle(&mut a, &core, SOON);
+    assert!(!tap.of("run_evals").is_empty(), "reverted");
+    run.send(&mut a, &core, Message::Go(PageId::Network));
+    assert_eq!(a.cx.page, PageId::Network);
 }

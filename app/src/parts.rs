@@ -36,6 +36,17 @@ use crate::cx::{Cx, Hit};
 use crate::pages::PageId;
 use crate::style;
 
+/// A minimum height is a strut this wide beside a row's content: iced has no
+/// min-height, and iced_widget 0.14 drops a spacer with a zero side.
+pub const STRUT: f32 = 1.0; // ewe-lint: allow — the narrowest spacer iced keeps
+/// iced sets a row's text a pixel further in than WebKit: the row's left
+/// padding gives that pixel back (rows line up with 0.27.1's).
+pub const NUDGE: f32 = 1.0; // ewe-lint: allow — cosmic-text's 1px offset against WebKit
+/// `.page .ewe-row__trail { max-width: 60% }`.
+pub const TRAIL_SHARE: f32 = 0.6; // ewe-lint: allow — app.css' 60%
+/// `.picklist__trail { max-width: 45% }`.
+pub const PICK_TRAIL_SHARE: f32 = 0.45; // ewe-lint: allow — app.css' 45%
+
 /// The page's scroll area (Find a setting scrolls it; scenes scroll it).
 pub const PAGE_SCROLL: &str = "page-scroll";
 /// What Find a setting opened: the row (or group) the reveal scrolls to.
@@ -531,8 +542,8 @@ impl<'a> Row<'a> {
         };
         // iced has no min-height: a strut of the minimum height (1px wide —
         // a zero side drops it) beside the content, outside any spacing
-        let line =
-            row![space().width(1).height(min_h - 2.0 * pad_y), content].align_y(Alignment::Center);
+        let line = row![space().width(STRUT).height(min_h - 2.0 * pad_y), content]
+            .align_y(Alignment::Center);
         let pad = Padding {
             top: pad_y,
             bottom: pad_y,
@@ -541,7 +552,7 @@ impl<'a> Row<'a> {
                 s.space_md + s.space_s
             } else {
                 s.space_s
-            } - 1.0,
+            } - NUDGE,
         };
         let clickable = self.on_row.is_some() && !self.dim;
         if clickable {
@@ -1141,7 +1152,7 @@ pub fn page_action<'a>(
 /// `text-secondary`, at most 60% of the row, one line ending in "…"):
 /// "None installed", "Running", "…".
 pub fn words<'a>(v: impl Into<String>) -> Element<'a, Message> {
-    capped(trail_text(v.into(), false), 0.6).into()
+    capped(trail_text(v.into(), false), TRAIL_SHARE).into()
 }
 
 /// KV.svelte's value: 12/16 `text-secondary` on one line ending in "…", its
@@ -1174,18 +1185,18 @@ fn trail_text(v: String, mono: bool) -> ewe::widget::Ellipsis {
 /// KV.svelte: a read-only fact as a settings row — `k` like any row's title,
 /// `v` in the control column (never the muted "disabled" look).
 pub fn kv<'a>(k: impl Into<String>, v: impl Into<String>) -> Row<'a> {
-    row_of(k).trail(capped(fact(v, "", false), 0.6))
+    row_of(k).trail(capped(fact(v, "", false), TRAIL_SHARE))
 }
 
 /// [`kv`] in Geist Mono (an address, a resolution).
 pub fn kv_mono<'a>(k: impl Into<String>, v: impl Into<String>) -> Row<'a> {
-    row_of(k).trail(capped(fact(v, "", true), 0.6))
+    row_of(k).trail(capped(fact(v, "", true), TRAIL_SHARE))
 }
 
 /// [`kv`] whose value stands for a longer text (`hint`, on hover): the
 /// Hyprland build line, the whole kernel name.
 pub fn kv_hint<'a>(k: impl Into<String>, v: impl Into<String>, hint: &str) -> Row<'a> {
-    row_of(k).trail(capped(fact(v, hint, false), 0.6))
+    row_of(k).trail(capped(fact(v, hint, false), TRAIL_SHARE))
 }
 
 /// `text-muted` 11px Geist Mono (`.arrange__res`, `.rule-class` at rest).
@@ -1329,13 +1340,13 @@ impl<'a> LeadRow<'a> {
         }
         // the minimum height as a 1px strut beside the content, outside its
         // spacing (as [`Row`])
-        let line = row![space().width(1).height(min_h - 2.0 * s.space_xs), inner]
+        let line = row![space().width(STRUT).height(min_h - 2.0 * s.space_xs), inner]
             .align_y(Alignment::Center);
         let pad = Padding {
             top: s.space_xs,
             bottom: s.space_xs,
             right: s.space_s,
-            left: s.space_s - 1.0,
+            left: s.space_s - NUDGE,
         };
         match self.on_press {
             Some(m) => {
@@ -1407,14 +1418,17 @@ pub fn sheet_row<'a>(
         }
         r.into()
     };
-    let line =
-        row![space().width(1).height(min_h - 2.0 * s.space_xs), content].align_y(Alignment::Center);
+    let line = row![
+        space().width(STRUT).height(min_h - 2.0 * s.space_xs),
+        content
+    ]
+    .align_y(Alignment::Center);
     container(line)
         .padding(Padding {
             top: s.space_xs,
             bottom: s.space_xs,
             right: s.space_s,
-            left: s.space_s - 1.0,
+            left: s.space_s - NUDGE,
         })
         .width(Length::Fill)
         .into()
@@ -1574,9 +1588,12 @@ pub fn pick_list<'a>(
 fn pick_line<'a>(content: Element<'a, Message>, tall: bool) -> Element<'a, Message> {
     let s = ewe::theme::tokens().size;
     let min_h = if tall { s.control_2xl } else { s.control_xl };
-    row![space().width(1).height(min_h - 2.0 * s.space_xxs), content]
-        .align_y(Alignment::Center)
-        .into()
+    row![
+        space().width(STRUT).height(min_h - 2.0 * s.space_xxs),
+        content
+    ]
+    .align_y(Alignment::Center)
+    .into()
 }
 
 fn pick_row<'a>(it: Pick) -> Element<'a, Message> {
@@ -1606,14 +1623,14 @@ fn pick_row<'a>(it: Pick) -> Element<'a, Message> {
                 .font(ewe::font::SANS)
                 .class(TextClass::Muted)
                 .width(Length::Shrink),
-            0.45,
+            PICK_TRAIL_SHARE,
         ));
     }
     let b = iced_button(pick_line(line.into(), tall))
         .padding(Padding {
             top: s.space_xxs,
             bottom: s.space_xxs,
-            left: s.space_s - 1.0,
+            left: s.space_s - NUDGE,
             right: s.space_s,
         })
         .width(Length::Fill)

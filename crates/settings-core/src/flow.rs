@@ -19,6 +19,8 @@ use crate::overrides::Layout;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Touched {
     pub prefs: bool,
+    /// The prefs were set whole (an answer of the file), not just patched.
+    pub prefs_whole: bool,
     pub layout: bool,
     pub anim: bool,
 }
@@ -39,6 +41,9 @@ pub struct Stores {
     /// animations.json exists: the Animations page owns Hyprland's animations.
     pub anim_owned: bool,
     pub touched: Touched,
+    /// The keys a fork patched (`patch_prefs`), in order: merged onto the
+    /// window's prefs as they are by then, not as they were when it forked.
+    pub patches: Vec<(String, Value)>,
 }
 
 impl Default for Stores {
@@ -50,6 +55,7 @@ impl Default for Stores {
             anim: None,
             anim_owned: false,
             touched: Touched::default(),
+            patches: Vec::new(),
         }
     }
 }
@@ -59,6 +65,8 @@ impl Stores {
     pub fn set_prefs(&mut self, v: Value) {
         self.prefs = v;
         self.touched.prefs = true;
+        self.touched.prefs_whole = true;
+        self.patches.clear();
     }
 
     /// `prefs.update(p => ({ ...p, [key]: value }))`.
@@ -67,9 +75,10 @@ impl Stores {
             self.prefs = json!({});
         }
         if let Some(o) = self.prefs.as_object_mut() {
-            o.insert(key.to_string(), value);
+            o.insert(key.to_string(), value.clone());
         }
         self.touched.prefs = true;
+        self.patches.push((key.to_string(), value));
     }
 
     pub fn set_layout(&mut self, l: Layout) {
@@ -91,14 +100,22 @@ impl Stores {
     pub fn fork(&self) -> Stores {
         Stores {
             touched: Touched::default(),
+            patches: Vec::new(),
             ..self.clone()
         }
     }
 
     /// Put what this (forked) copy touched back into `into`.
     pub fn merge_into(self, into: &mut Stores) {
-        if self.touched.prefs {
+        if self.touched.prefs_whole {
             into.prefs = self.prefs;
+        } else if self.touched.prefs {
+            // only patched: onto the prefs as they are now (another write
+            // may have landed since this copy was made)
+            for (k, v) in self.patches {
+                into.patch_prefs(&k, v);
+            }
+            into.patches.clear();
         }
         if self.touched.layout {
             into.layout = self.layout;
@@ -195,5 +212,32 @@ impl Effects {
     /// What the banner shows when the flow is over.
     pub fn banner(&self) -> Option<&str> {
         self.errors.last().map(String::as_str)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_patch_lands_on_the_prefs_as_they_are_now() {
+        let mut window = Stores::default();
+        window.set_prefs(json!({ "accent": "#111111" }));
+        // set_transparency forks, then another write lands first
+        let mut fork = window.fork();
+        fork.patch_prefs("windowTransparency", json!(true));
+        let mut other = window.fork();
+        other.set_prefs(json!({ "accent": "#222222", "gameLevel": "ultra" }));
+        other.merge_into(&mut window);
+        fork.merge_into(&mut window);
+        assert_eq!(
+            window.prefs,
+            json!({ "accent": "#222222", "gameLevel": "ultra", "windowTransparency": true })
+        );
+        // a whole answer still replaces
+        let mut f = window.fork();
+        f.set_prefs(json!({ "accent": "#333333" }));
+        f.merge_into(&mut window);
+        assert_eq!(window.prefs, json!({ "accent": "#333333" }));
     }
 }

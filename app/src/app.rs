@@ -146,8 +146,19 @@ impl Settings {
         self.pages.open(p, &mut self.cx)
     }
 
+    /// "Keep these display settings?" is up: the window stays on Displays
+    /// until it is answered (Keep, Revert, Esc) or its countdown reverts —
+    /// the rail, Ctrl+1…9, Find and a `--page` hand-off are refused (0.27.1
+    /// left the page and the dialog with it, the displays unreverted).
+    pub fn pinned(&self) -> bool {
+        self.cx.page == PageId::Displays && self.pages.displays.revert.is_some()
+    }
+
     /// `go(id)`: the page, and Find's target dropped.
     fn go(&mut self, p: PageId) -> Task<Message> {
+        if self.pinned() {
+            return Task::none();
+        }
         self.cx.found = None;
         if !self.find.showing() {
             // what the field's blur did: an empty search lets the rail fold
@@ -164,6 +175,9 @@ impl Settings {
 
     /// `openResult(r, i)`: the result's page, then its row found and marked.
     fn open_result(&mut self, i: usize) -> Task<Message> {
+        if self.pinned() {
+            return Task::none();
+        }
         let Some(e) = self.find.results.get(i).copied() else {
             return Task::none();
         };
@@ -418,6 +432,7 @@ impl App for Settings {
             },
             Message::Activated(l) => match l.page {
                 // a page the shell asked for: the search closes, the page shows
+                Some(_) if self.pinned() => Task::none(),
                 Some(p) => {
                     self.find.close();
                     self.cx.found = None;

@@ -394,7 +394,8 @@ impl Val {
             Val::Str(s) => string_to_number(s),
             Val::Arr(a) => match a.as_slice() {
                 [] => 0.0,
-                [one] => string_to_number(&one.to_js_string()),
+                // `String([x])`: null and undefined are "" (`Number([null])` is 0)
+                [_] => string_to_number(&self.to_js_string()),
                 _ => f64::NAN,
             },
             Val::Obj(_) => f64::NAN,

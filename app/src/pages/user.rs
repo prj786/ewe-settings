@@ -54,6 +54,9 @@ pub struct State {
     polls: u32,
     /// A refresh is on its way (the next tick waits for it).
     refreshing: bool,
+    /// A read was asked while one was out: it runs once that one ends (a
+    /// change made meanwhile is not missed).
+    again: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -244,6 +247,7 @@ fn pictures(st: &mut State, cx: &Cx) -> Task<Message> {
 /// each landing as it comes.
 fn refresh(st: &mut State, cx: &Cx) -> Task<Message> {
     if st.refreshing {
+        st.again = true;
         return Task::none();
     }
     st.refreshing = true;
@@ -385,6 +389,9 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::GClient(v) => {
             st.gclient = v;
             st.refreshing = false;
+            if std::mem::take(&mut st.again) {
+                return refresh(st, cx);
+            }
             Task::none()
         }
         Msg::Poll => {
@@ -639,12 +646,18 @@ fn account_row<'a>(
     line = line.push(texts);
     let pad = s.space_xs;
     container(
-        row![space().width(1).height(s.control_2xl - 2.0 * pad), line].align_y(Alignment::Center),
+        row![
+            space()
+                .width(crate::parts::STRUT)
+                .height(s.control_2xl - 2.0 * pad),
+            line
+        ]
+        .align_y(Alignment::Center),
     )
     .padding(Padding {
         top: pad,
         bottom: pad,
-        left: s.space_s - 1.0,
+        left: s.space_s - crate::parts::NUDGE,
         right: s.space_s,
     })
     .width(Length::Fill)
@@ -766,7 +779,9 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 account = account.block(
                     container(
                         row![
-                            space().width(1).height(s.control_xl - 2.0 * pad),
+                            space()
+                                .width(crate::parts::STRUT)
+                                .height(s.control_xl - 2.0 * pad),
                             meter("Storage", figure, pct as f32)
                         ]
                         .align_y(Alignment::Start),
@@ -774,7 +789,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                     .padding(Padding {
                         top: pad,
                         bottom: pad,
-                        left: s.space_s - 1.0,
+                        left: s.space_s - crate::parts::NUDGE,
                         right: s.space_s,
                     })
                     .width(Length::Fill),

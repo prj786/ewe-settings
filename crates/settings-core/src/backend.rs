@@ -1962,13 +1962,25 @@ pub async fn power_limits() -> Result<Value, String> {
 
 /// `ewe-power set auto|off`. The tool writes ewe.conf through ewe-conf
 /// itself and tells the system side, so this never calls ewe-conf for it.
+/// Its answer comes back as it is, `{"ok": false, "code": …}` included: a
+/// `not-applied` set was SAVED but the system side refused it, and the page
+/// says so in plain words (and reads the state again) rather than only
+/// showing the tool's error.
 pub async fn set_power_limits(on: bool) -> Result<Value, String> {
-    ewe_json(
-        "ewe-power",
-        &["set", if on { "auto" } else { "off" }],
-        "the power limits could not be changed",
+    let Some(bin) = ewe_tool("ewe-power") else {
+        return Ok(Value::Null);
+    };
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        Command::new(bin)
+            .args(["set", if on { "auto" } else { "off" }])
+            .stdin(Stdio::null())
+            .output(),
     )
     .await
+    .map_err(|_| "ewe-power did not answer".to_string())?
+    .map_err(estr)?;
+    serde_json::from_slice(&out.stdout).map_err(|_| "ewe-power gave no answer".to_string())
 }
 
 /// Charge ceiling: the kernel attribute is group-writable only when the udev

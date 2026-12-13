@@ -2,10 +2,12 @@
 //! health, the charge limit — a sysfs write the udev rule allows), the
 //! keyboard light, the power profile and quiet power limits (ewe-power),
 //! game mode (ewe-game) and low power mode. The switches that are
-//! preferences go through `setPrefs` (user-theme.json via ewe-conf); where
-//! games open, fullscreen and the frame rate cap are `[desktop.game]` keys
-//! written with `ewe-conf set`; the rest are their own commands, each read
-//! back 400 ms after it changed something.
+//! preferences go through `setPrefs` (user-theme.json via ewe-conf); every
+//! game setting (level, auto, close apps, where games open, fullscreen, the
+//! frame rate cap) is one `ewe-conf set desktop.game.<key>` and is read back
+//! from `ewe-game status` and ewe.conf, never from user-theme.json (its copy
+//! can be a stale default); the rest are their own commands, each read back
+//! 400 ms after it changed something.
 //!
 //! An older ewe leaves rows out instead of failing: Auto, Games open on,
 //! Open games fullscreen and Frame rate cap show only when `ewe-game status`
@@ -64,6 +66,9 @@ pub struct State {
     /// `[desktop.game]` as ewe.conf has it (null: nothing read, or an ewe
     /// without the new keys — the defaults stand).
     pub conf: Value,
+    /// Game writes still on their way: a read that lands meanwhile keeps the
+    /// page's copy of `[desktop.game]` (it may predate them).
+    pub saving: u32,
     pub limits: Limits,
     pub limits_busy: bool,
 }
@@ -88,6 +93,8 @@ pub enum Msg {
     GameSet(Box<Ran<Value>>),
     /// `ewe-power set` answered: the new status.
     LimitsSet(Box<Ran<Value>>),
+    /// An `ewe-conf set desktop.game.<key>` landed.
+    GameSaved(Box<Ran<bool>>),
     Prefs(Box<Ran>),
     Lid,
     ChargeLimit(String),
@@ -159,10 +166,13 @@ fn knows_conf(g: &Value) -> bool {
         .any(|k| g.get(*k).is_some())
 }
 
-/// `ewe-conf set desktop.game.<key> <value>`, read back 400 ms later (the
-/// resolved display and cap come from `ewe-game status`).
-fn set_game(cx: &Cx, key: &'static str, value: Value) -> Task<Message> {
-    crate::job!(cx, |r| m(Msg::Changed(Box::new(r))), |api, s, fx, out| {
+/// `ewe-conf set desktop.game.<key> <value>`: the page shows the value at
+/// once and reads everything back 400 ms after the write (the resolved
+/// display, cap and level come from `ewe-game status`).
+fn set_game(st: &mut State, cx: &Cx, key: &'static str, value: Value) -> Task<Message> {
+    put_conf(st, key, value.clone());
+    st.saving += 1;
+    crate::job!(cx, |r| m(Msg::GameSaved(Box::new(r))), |api, s, fx, out| {
         match api.set_conf(format!("desktop.game.{key}"), value).await {
             Ok(()) => out.data = Some(true),
             Err(e) => fx.error(e),
@@ -187,33 +197,63 @@ fn not_false(cx: &Cx, key: &str) -> bool {
     cx.stores.prefs.get(key) != Some(&Value::Bool(false))
 }
 
-/// `$prefs.gameLevel`, else what ewe-game read from ewe.conf, else the
-/// default: auto where ewe-game knows it (it says `effective_level`), ultra
-/// before.
-fn game_level(cx: &Cx, game: &Value) -> String {
+/// The configured level: the page's copy of ewe.conf (what was just
+/// chosen, or `ewe-conf get desktop.game`), else what ewe-game read from
+/// ewe.conf, else `$prefs.gameLevel` (an ewe-game that does not say), else
+/// the default — auto where ewe-game knows it, ultra before.
+/// user-theme.json comes after ewe-game: its copy can be a stale default
+/// ("ultra") while ewe-game runs Balanced.
+fn game_level(st: &State, cx: &Cx, game: &Value) -> String {
+    let level = |v: &Value| {
+        v.as_str()
+            .filter(|l| matches!(*l, "auto" | "balanced" | "ultra"))
+            .map(String::from)
+    };
+    if let Some(l) = level(&st.conf["level"]).or_else(|| level(&game["level"])) {
+        return l;
+    }
     match cx.stores.prefs.get("gameLevel").map(Val::from_value) {
         Some(v) if v.truthy() => v.to_js_string(),
-        _ => match game["level"].as_str() {
-            Some(l) if !l.is_empty() => l.to_string(),
-            _ if game.get("effective_level").is_some() => "auto".into(),
-            _ => "ultra".into(),
-        },
+        _ if game.get("effective_level").is_some() => "auto".into(),
+        _ => "ultra".into(),
     }
 }
 
 /// The level a game gets: Balanced or Ultra as chosen, and Auto's pick —
-/// Balanced on a laptop, Ultra on a desktop (ewe-game's `effective_level`
-/// when it does not say which this is).
+/// ewe-game's `effective_level` while its `level` is the one shown, else
+/// Balanced on a laptop, Ultra on a desktop.
 fn picked_level(level: &str, game: &Value) -> &'static str {
     match level {
         "balanced" => "balanced",
         "ultra" => "ultra",
-        _ => match game["laptop"].as_bool() {
-            Some(true) => "balanced",
-            Some(false) => "ultra",
-            None if game["effective_level"] == "ultra" => "ultra",
-            None => "balanced",
+        _ => match (game["level"].as_str(), game["effective_level"].as_str()) {
+            (Some(l), Some("ultra")) if l == level => "ultra",
+            (Some(l), Some("balanced")) if l == level => "balanced",
+            _ => match game["laptop"].as_bool() {
+                Some(false) => "ultra",
+                Some(true) => "balanced",
+                None if game["effective_level"] == "ultra" => "ultra",
+                None => "balanced",
+            },
         },
+    }
+}
+
+/// A game switch (`auto`, `close_apps`): the page's copy of ewe.conf, else
+/// ewe-game's status, else the old pref (`gameAuto`, `gameCloseApps`), on
+/// by default.
+fn game_flag(st: &State, cx: &Cx, game: &Value, key: &str, pref: &str) -> bool {
+    match (&st.conf[key], &game[key]) {
+        (Value::Bool(b), _) | (_, Value::Bool(b)) => *b,
+        _ => not_false(cx, pref),
+    }
+}
+
+/// The game status the page shows (null before ewe-game answered).
+fn game_of(st: &State) -> &Value {
+    match &st.game {
+        Game::Status(v) => v,
+        _ => &Value::Null,
     }
 }
 
@@ -270,7 +310,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                     st.info = read.info;
                 }
                 st.game = read.game;
-                st.conf = read.conf;
+                // a read that left before a game write landed says the old
+                // value: the page keeps what it shows until the last one is in
+                if st.saving == 0 {
+                    st.conf = read.conf;
+                }
                 st.limits = read.limits;
             }
             Task::none()
@@ -297,14 +341,22 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::LimitsSet(mut r) => {
             cx.landed(&mut r);
             st.limits_busy = false;
-            match r.data.take() {
-                Some(v) => {
-                    if v.get("supported").is_some() {
-                        st.limits = Limits::Status(v);
-                    }
-                    crate::app::after(AGAIN, m(Msg::Refresh))
-                }
-                None => Task::none(),
+            if let Some(v) = r.data.take()
+                && v.get("supported").is_some()
+            {
+                st.limits = Limits::Status(v);
+            }
+            // read again whatever happened: a refused set was still saved
+            crate::app::after(AGAIN, m(Msg::Refresh))
+        }
+        Msg::GameSaved(mut r) => {
+            cx.landed(&mut r);
+            st.saving = st.saving.saturating_sub(1);
+            // read back even after a refusal: the page shows the truth again
+            if st.saving == 0 {
+                crate::app::after(AGAIN, m(Msg::Refresh))
+            } else {
+                Task::none()
             }
         }
         Msg::Prefs(mut r) => {
@@ -340,31 +392,24 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 }
             })
         }
-        Msg::GameLevel(v) => prefs(cx, json!({ "gameLevel": v })),
-        Msg::GameAuto => prefs(
-            cx,
-            json!({ "gameAuto": cx.stores.prefs.get("gameAuto") == Some(&Value::Bool(false)) }),
-        ),
-        Msg::GameCloseApps => prefs(
-            cx,
-            json!({ "gameCloseApps": cx.stores.prefs.get("gameCloseApps") == Some(&Value::Bool(false)) }),
-        ),
-        Msg::GameDisplay(v) => {
-            put_conf(st, "display", json!(v));
-            set_game(cx, "display", json!(v))
+        Msg::GameLevel(v) => set_game(st, cx, "level", json!(v)),
+        Msg::GameAuto => {
+            let on = game_flag(st, cx, game_of(st), "auto", "gameAuto");
+            set_game(st, cx, "auto", json!(!on))
         }
-        Msg::GameFullscreen(on) => {
-            put_conf(st, "fullscreen", json!(on));
-            set_game(cx, "fullscreen", json!(on))
+        Msg::GameCloseApps => {
+            let on = game_flag(st, cx, game_of(st), "close_apps", "gameCloseApps");
+            set_game(st, cx, "close_apps", json!(!on))
         }
+        Msg::GameDisplay(v) => set_game(st, cx, "display", json!(v)),
+        Msg::GameFullscreen(on) => set_game(st, cx, "fullscreen", json!(on)),
         Msg::GameFps(v) => {
             // off | auto | a number (the select's "60" is the integer 60)
             let value = match v.parse::<u32>() {
                 Ok(n) => json!(n),
                 Err(_) => json!(v),
             };
-            put_conf(st, "fps_cap", value.clone());
-            set_game(cx, "fps_cap", value)
+            set_game(st, cx, "fps_cap", value)
         }
         Msg::Limits(on) => {
             if st.limits_busy {
@@ -373,6 +418,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             st.limits_busy = true;
             crate::job!(cx, |r| m(Msg::LimitsSet(Box::new(r))), |api, s, fx, out| {
                 match api.set_power_limits(on).await {
+                    Ok(v) if v["ok"] == Value::Bool(false) => fx.error(limits_refused(&v)),
                     Ok(v) => {
                         fx.applied(if on {
                             "Quiet power limits on"
@@ -554,6 +600,22 @@ fn level_choices(game: &Value, level: &str) -> Vec<Choice> {
     }
 }
 
+/// The frame rate cap cannot work on this computer at all — MangoHud or
+/// Steam is not installed —, so its select is dimmed. A cap that only waits
+/// for something ("Restart Steam to start the frame cap", right after one
+/// is chosen while Steam runs) stays changeable, and can be turned off.
+pub fn cap_locked(game: &Value) -> bool {
+    if game["ready"]["mangohud"] == Value::Bool(false) {
+        return true;
+    }
+    if Val::from_value(&game["fps_cap_ready"]).truthy() {
+        return false;
+    }
+    game["fps_cap_why"]
+        .as_str()
+        .is_some_and(|w| w.to_lowercase().contains("not installed"))
+}
+
 /// The caps the Frame rate cap offers (and the one ewe.conf holds).
 const FPS: [u32; 8] = [30, 45, 50, 60, 72, 90, 120, 144];
 
@@ -662,10 +724,39 @@ fn limits_chosen(v: &Value) -> bool {
     }
 }
 
-/// The quiet line under Quiet power limits: what the processor may draw now.
+/// The first of `errors` (words, or `{error|message}`), when there is one.
+fn first_error(errors: &Value) -> Option<String> {
+    errors.as_array()?.iter().find_map(|e| {
+        e.as_str()
+            .or_else(|| e["error"].as_str())
+            .or_else(|| e["message"].as_str())
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+    })
+}
+
+/// The quiet line under Quiet power limits: ewe-power's `reason` whenever
+/// it gives one (thermald owns the limits, the service is stopped, the
+/// system side has not followed, it is off), else its first error, else
+/// what the processor may draw now — the watts only while ewe really holds
+/// a limit (`on`).
 pub fn limits_line(v: &Value) -> String {
+    if let Some(r) = v["reason"]
+        .as_str()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        return r.to_string();
+    }
+    if let Some(e) = first_error(&v["errors"]) {
+        return e;
+    }
     let pl1 = watts(&v["pl1_w"]);
     let firmware = watts(&v["firmware_pl1_w"]);
+    if limits_chosen(v) && v["on"] == Value::Bool(false) {
+        return "ewe is not holding a limit right now".into();
+    }
     if !limits_chosen(v) {
         return match firmware {
             Some(w) => format!("Off: the processor may draw up to {w} W in every profile"),
@@ -683,6 +774,34 @@ pub fn limits_line(v: &Value) -> String {
         (_, None) => {
             "Like Windows: Balanced holds the processor at its base power, Power saver lower".into()
         }
+    }
+}
+
+/// What a refused `ewe-power set` says, in plain words. `not-applied`: the
+/// choice was saved but the system side did not follow — refused by polkit
+/// when nobody is signed in at the computer itself (over SSH, a locked
+/// session).
+pub fn limits_refused(v: &Value) -> String {
+    let err = v["error"].as_str().map(str::trim).unwrap_or("");
+    if v["code"] == "not-applied" {
+        let low = err.to_lowercase();
+        let refused = [
+            "access denied",
+            "not authorized",
+            "authentication",
+            "permission",
+            "polkit",
+        ]
+        .iter()
+        .any(|w| low.contains(w));
+        if refused || err.is_empty() {
+            return "Saved, but the system refused to apply it. Only the person signed in at this computer can change power limits.".into();
+        }
+    }
+    if err.is_empty() {
+        "The power limits could not be changed".into()
+    } else {
+        err.to_string()
     }
 }
 
@@ -904,7 +1023,7 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         "Also in Quick settings".into()
     };
     let busy = st.game_busy;
-    let level = game_level(cx, game);
+    let level = game_level(st, cx, game);
     let picked = picked_level(&level, game);
     let laptop = game["laptop"].as_bool() == Some(true);
     let levels = level_choices(game, &level);
@@ -932,14 +1051,14 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         .row(toggle_row(
             "Turn on while a game runs",
             "A Steam game, gamescope, or any game that asks GameMode for a boost",
-            not_false(cx, "gameAuto"),
+            game_flag(st, cx, game, "auto", "gameAuto"),
             false,
             |_| m(Msg::GameAuto),
         ))
         .row(toggle_row(
             "Close background apps",
             "Ultra closes ewe Sync and ewe Browser's background process, and opens them again afterwards",
-            not_false(cx, "gameCloseApps"),
+            game_flag(st, cx, game, "close_apps", "gameCloseApps"),
             picked != "ultra",
             |_| m(Msg::GameCloseApps),
         ));
@@ -1034,18 +1153,25 @@ fn games_open<'a>(mut g: Group<'a>, st: &'a State, game: &'a Value) -> Group<'a>
         // else the one ewe-game resolved
         let target = find(&chosen).or_else(|| find(resolved));
         let auto_fps = game["fps_cap"].as_u64().map(|n| n as u32);
+        // not ready: why, in ewe-game's words ("Restart Steam to start the
+        // frame cap") — the select stays usable unless the cap cannot work
+        // here at all
         let sub = if ready {
             fps_advice(&cap, target, auto_fps)
         } else {
             match game["fps_cap_why"].as_str().map(str::trim) {
                 Some(why) if !why.is_empty() => why.to_string(),
-                _ => "Needs MangoHud: install it from Komble".into(),
+                _ => "MangoHud is not installed (Komble → mangohud)".into(),
             }
         };
         g = g.row(
-            select_row("Frame rate cap", fps_choices(&cap), &cap, !ready, |v| {
-                m(Msg::GameFps(v))
-            })
+            select_row(
+                "Frame rate cap",
+                fps_choices(&cap),
+                &cap,
+                cap_locked(game),
+                |v| m(Msg::GameFps(v)),
+            )
             .sub(sub),
         );
     }
@@ -1063,10 +1189,19 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
 pub fn scene(_st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
         "power-end" => crate::demo::scroll_end(),
-        "power-game-on" | "power-gaming" | "power-gaming-desktop" | "power-gaming-old" => {
-            crate::demo::scroll_to_group("Gaming")
+        "power-game-on"
+        | "power-gaming"
+        | "power-gaming-desktop"
+        | "power-gaming-old"
+        | "power-gaming-restart" => crate::demo::scroll_to_group("Gaming"),
+        "power-limits" | "power-limits-thermald" | "power-gaming-missing" => {
+            crate::demo::scroll_to_group("Performance")
         }
-        "power-limits" | "power-gaming-missing" => crate::demo::scroll_to_group("Performance"),
+        // the switch pressed, so the shot shows what a refusal says
+        "power-limits-refused" => Task::batch([
+            crate::demo::scroll_to_group("Performance"),
+            Task::done(m(Msg::Limits(false))),
+        ]),
         _ => Task::none(),
     }
 }
@@ -1079,7 +1214,12 @@ pub fn scene(_st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
 /// desktop on this ewe: Auto is Ultra, one 165 Hz display with variable
 /// refresh), `power-gaming-old` (an ewe-game from before the display and
 /// cap keys, no ewe-power), `power-gaming-missing` (no MangoHud, the chosen
-/// display unplugged, a processor whose limits cannot be set).
+/// display unplugged, a processor whose limits cannot be set),
+/// `power-gaming-restart` (a cap of 50 chosen while Steam runs: "Restart
+/// Steam…"), `power-limits-thermald` (chosen, but thermald holds the limits)
+/// and `power-limits-refused` (a set that polkit refuses after saving it).
+/// Like ewe-game and ewe-power, the answers follow what the demo's ewe.conf
+/// holds (`set_conf` writes it).
 pub fn demo(d: &crate::demo::Demo, cmd: &str, a: &Value) -> Option<Result<Value, String>> {
     let machine = d.extra.get("power").and_then(Value::as_str).unwrap_or("");
     let desktop = machine == "desktop";
@@ -1112,19 +1252,25 @@ pub fn demo(d: &crate::demo::Demo, cmd: &str, a: &Value) -> Option<Result<Value,
             } else {
                 json!([])
             };
-            let mut st = json!({ "ok": true, "on": on, "level": "ultra",
-                "reasons": if on { json!(["window"]) } else { json!([]) }, "auto": true, "close_apps": true,
+            let conf = d.conf_get("desktop.game");
+            let flag = |k: &str| conf.get(k).and_then(Value::as_bool).unwrap_or(true);
+            let old = gaming == "old";
+            let level = conf_word(&conf, "level")
+                .unwrap_or_else(|| (if on || old { "ultra" } else { "auto" }).into());
+            let mut st = json!({ "ok": true, "on": on, "level": level,
+                "reasons": if on { json!(["window"]) } else { json!([]) },
+                "auto": flag("auto"), "close_apps": flag("close_apps"),
                 "steps": steps, "ready": { "gamemode": true, "boost_allowed": false, "gamemode_ini": true } });
-            if gaming != "old" {
+            if !old {
                 let laptop = machine != "desktop-game";
-                let level = if on { "ultra" } else { "auto" };
                 let effective = if level == "auto" && laptop {
                     "balanced"
-                } else {
+                } else if level == "auto" {
                     "ultra"
+                } else {
+                    level.as_str()
                 };
                 let shown = demo_displays(laptop);
-                let conf = d.conf_get("desktop.game");
                 let (display, hz, vrr) = demo_target(&shown, &conf);
                 let fps = match conf_word(&conf, "fps_cap").as_deref() {
                     Some("auto") if vrr => Value::Null,
@@ -1133,9 +1279,17 @@ pub fn demo(d: &crate::demo::Demo, cmd: &str, a: &Value) -> Option<Result<Value,
                     Some(n) => n.parse::<u32>().map_or(Value::Null, |n| json!(n)),
                     None => Value::Null,
                 };
-                let ready = gaming != "missing";
+                let mangohud = gaming != "missing";
+                let why = if !mangohud {
+                    json!("MangoHud is not installed (Komble → mangohud)")
+                } else if gaming == "restart" {
+                    json!("Restart Steam to start the frame cap")
+                } else {
+                    Value::Null
+                };
+                let ready = why.is_null();
+                st["ready"]["mangohud"] = json!(mangohud);
                 let o = st.as_object_mut()?;
-                o.insert("level".into(), json!(level));
                 o.insert("effective_level".into(), json!(effective));
                 o.insert("display".into(), json!(display));
                 o.insert("displays".into(), shown);
@@ -1145,42 +1299,64 @@ pub fn demo(d: &crate::demo::Demo, cmd: &str, a: &Value) -> Option<Result<Value,
                 );
                 o.insert("fps_cap".into(), fps);
                 o.insert("fps_cap_ready".into(), json!(ready));
-                o.insert(
-                    "fps_cap_why".into(),
-                    if ready {
-                        Value::Null
-                    } else {
-                        json!("Install MangoHud from Komble to cap the frame rate")
-                    },
-                );
+                o.insert("fps_cap_why".into(), why);
                 o.insert("laptop".into(), json!(laptop));
             }
             Some(Ok(st))
         }
         "power_limits" | "set_power_limits" if desktop || gaming == "old" => Some(Ok(Value::Null)),
         "power_limits" | "set_power_limits" => {
+            let limits = d.extra.get("limits").and_then(Value::as_str).unwrap_or("");
             if cmd == "set_power_limits" {
                 let mode = if a["on"].as_bool().unwrap_or(true) {
                     "auto"
                 } else {
                     "off"
                 };
+                // ewe-power saves the choice first, then asks the system side
                 d.set_conf("system.power.limits", json!(mode));
+                if limits == "refused" {
+                    return Some(Ok(json!({ "ok": false, "code": "not-applied",
+                        "error": format!("Saved, but the system side did not follow: Failed to start ewe-power-set@{mode}.service: Access denied") })));
+                }
             }
             let mode = match d.conf_get("system.power.limits") {
                 Value::String(m) => m,
                 _ => "auto".into(),
             };
+            // the system side: where a refused set left it, else the choice
+            let system = if limits == "refused" {
+                "auto"
+            } else {
+                mode.as_str()
+            };
             let laptop = machine != "desktop-game";
             let supported = laptop && gaming != "missing";
-            let on = supported && mode == "auto";
-            Some(Ok(json!({ "ok": true, "supported": supported,
-                "reason": if supported { Value::Null } else if laptop {
-                    json!("This processor's firmware locks its power limits")
-                } else { json!("Only laptops need quiet limits") },
-                "on": on, "mode": mode, "mechanism": "rapl", "profile": "balanced",
-                "base_w": 17, "pl1_w": if on { 17 } else { 37 }, "pl2_w": if on { 34 } else { 64 },
-                "firmware_pl1_w": 37, "firmware_pl2_w": 64, "laptop": laptop })))
+            let thermald = limits == "thermald";
+            let on = supported && system == "auto" && !thermald;
+            let reason = if !supported && laptop {
+                "This processor's firmware locks its power limits"
+            } else if !supported {
+                "Not a laptop: there is nothing to quiet"
+            } else if thermald {
+                "thermald sets the power limits on this computer, so ewe stays out of the way"
+            } else if system != mode {
+                "Saved as off, but the system side has not followed yet (ewe-power sync)"
+            } else if mode == "off" {
+                "Off: the firmware's own limits apply"
+            } else {
+                ""
+            };
+            let pl1 = if on { 17 } else { 37 };
+            Some(Ok(
+                json!({ "ok": true, "supported": supported, "reason": reason,
+                "on": on, "mode": mode, "mechanism": if on { "ewe" } else if thermald { "thermald" } else { "firmware" },
+                "profile": "balanced", "base_w": 17, "pl1_w": pl1, "pl2_w": 40,
+                "firmware_pl1_w": 37, "firmware_pl2_w": 40, "laptop": laptop,
+                "zones": [{ "name": "intel-rapl:0", "locked": !supported, "pl1_w": pl1 },
+                          { "name": "intel-rapl-mmio:0", "locked": !supported, "pl1_w": pl1 }],
+                "errors": [] }),
+            ))
         }
         "set_power_profile" | "set_charge_limit" | "set_kbd_backlight" => Some(Ok(Value::Null)),
         _ => None,
@@ -1245,6 +1421,16 @@ pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
         "power-gaming-missing" => {
             d.extra.insert("gaming".into(), json!("missing"));
             d.set_conf("desktop.game.display", json!("HDMI-A-1"));
+        }
+        "power-gaming-restart" => {
+            d.extra.insert("gaming".into(), json!("restart"));
+            d.set_conf("desktop.game.fps_cap", json!(50));
+        }
+        "power-limits-thermald" => {
+            d.extra.insert("limits".into(), json!("thermald"));
+        }
+        "power-limits-refused" => {
+            d.extra.insert("limits".into(), json!("refused"));
         }
         _ => {}
     }
@@ -1407,7 +1593,22 @@ mod tests {
             values(level_choices(&json!({}), "ultra")),
             ["ultra", "balanced"]
         );
-        // Auto picks Balanced on a laptop, Ultra on a desktop
+        // Auto picks Balanced on a laptop, Ultra on a desktop — ewe-game's
+        // effective level while its level is the one shown
+        assert_eq!(
+            picked_level(
+                "auto",
+                &json!({ "level": "auto", "effective_level": "ultra", "laptop": true })
+            ),
+            "ultra"
+        );
+        assert_eq!(
+            picked_level(
+                "auto",
+                &json!({ "level": "ultra", "effective_level": "ultra", "laptop": true })
+            ),
+            "balanced"
+        );
         assert_eq!(picked_level("auto", &new), "balanced");
         assert_eq!(picked_level("auto", &json!({ "laptop": false })), "ultra");
         assert_eq!(
@@ -1444,10 +1645,89 @@ mod tests {
             limits_line(&json!({ "mode": "auto" })),
             "Like Windows: Balanced holds the processor at its base power, Power saver lower"
         );
+        // ewe-power's reason wins whenever it gives one: thermald, a stopped
+        // service, a refused system side — never "17 W" then
+        let mut thermald = st("auto", "balanced", 37.0);
+        thermald["on"] = json!(false);
+        thermald["reason"] =
+            json!("thermald sets the power limits on this computer, so ewe stays out of the way");
+        assert_eq!(
+            limits_line(&thermald),
+            "thermald sets the power limits on this computer, so ewe stays out of the way"
+        );
+        // then its first error
+        let mut locked = st("auto", "balanced", 37.0);
+        locked["on"] = json!(false);
+        locked["reason"] = json!("  ");
+        locked["errors"] = json!([{ "zone": "intel-rapl:0", "error": "The firmware locked PL1" }]);
+        assert_eq!(limits_line(&locked), "The firmware locked PL1");
+        locked["errors"] = json!(["zone intel-rapl-mmio:0 is locked"]);
+        assert_eq!(limits_line(&locked), "zone intel-rapl-mmio:0 is locked");
+        // chosen but not held, with no words from the tool: no watts either
+        locked["errors"] = json!([]);
+        assert_eq!(limits_line(&locked), "ewe is not holding a limit right now");
         // no `mode`: `on` says it
         assert!(limits_chosen(&json!({ "on": true })));
         assert!(!limits_chosen(&json!({ "on": true, "mode": "off" })));
         assert_eq!(watts(&json!(16.96)).as_deref(), Some("17"));
         assert_eq!(watts(&json!(0)), None);
+    }
+
+    #[test]
+    fn a_refused_set_in_plain_words() {
+        let polkit = json!({ "ok": false, "code": "not-applied",
+            "error": "Saved, but the system side did not follow: Failed to start ewe-power-set@off.service: Access denied" });
+        assert_eq!(
+            limits_refused(&polkit),
+            "Saved, but the system refused to apply it. Only the person signed in at this computer can change power limits."
+        );
+        let auth = json!({ "ok": false, "code": "not-applied",
+            "error": "Saved, but the system side did not follow: Interactive authentication required." });
+        assert!(limits_refused(&auth).starts_with("Saved, but the system refused"));
+        // another not-applied failure keeps the tool's words
+        let gone = json!({ "ok": false, "code": "not-applied",
+            "error": "Saved, but the system side did not follow: Unit ewe-power-set@off.service not found." });
+        assert_eq!(
+            limits_refused(&gone),
+            "Saved, but the system side did not follow: Unit ewe-power-set@off.service not found."
+        );
+        assert_eq!(
+            limits_refused(
+                &json!({ "ok": false, "code": "conf", "error": "Could not save the choice: x" })
+            ),
+            "Could not save the choice: x"
+        );
+        assert_eq!(
+            limits_refused(&json!({ "ok": false })),
+            "The power limits could not be changed"
+        );
+    }
+
+    #[test]
+    fn the_cap_is_dimmed_only_when_it_cannot_work_at_all() {
+        let status = |ready: bool, why: Value, mangohud: Value| json!({ "fps_cap_ready": ready, "fps_cap_why": why, "ready": { "mangohud": mangohud } });
+        // waiting for Steam to restart: changeable
+        assert!(!cap_locked(&status(
+            false,
+            json!("Restart Steam to start the frame cap"),
+            json!(true)
+        )));
+        assert!(!cap_locked(&status(true, Value::Null, json!(true))));
+        // MangoHud or Steam missing: dimmed
+        assert!(cap_locked(&status(
+            false,
+            json!("MangoHud is not installed (Komble → mangohud)"),
+            json!(false)
+        )));
+        assert!(cap_locked(&status(
+            false,
+            json!("Steam is not installed"),
+            json!(true)
+        )));
+        // an ewe-game without ready.mangohud: by its words
+        assert!(cap_locked(&json!({ "fps_cap_ready": false,
+            "fps_cap_why": "MangoHud is not installed (Komble → mangohud)" })));
+        assert!(!cap_locked(&json!({ "fps_cap_ready": false,
+            "fps_cap_why": "Restart Steam to start the frame cap" })));
     }
 }

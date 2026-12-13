@@ -423,8 +423,10 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             st.custom = Some(h);
             Task::none()
         }
-        Msg::CustomApply => match st.custom.clone().filter(|h| cx::data_colour(h).is_some()) {
-            Some(h) => update(st, cx, Msg::Accent(h.to_lowercase())),
+        // what was typed, as `<input type=color>` gave it: `#rrggbb`, lower
+        // case (`#abc`, `#aarrggbb`, spaces never reach prefs or ewe.conf)
+        Msg::CustomApply => match st.custom.as_deref().and_then(cx::data_colour) {
+            Some(c) => update(st, cx, Msg::Accent(c.to_hex())),
             None => Task::none(),
         },
         Msg::CustomClose => {

@@ -267,6 +267,36 @@ impl Cx {
         self.theme = Some(t);
     }
 
+    /// `loadAddons()` (addons.js): `ewe-plugin list --json` (cached 5 s,
+    /// `refresh` asks anew), landing in [`Cx::take_addons`] through
+    /// `Message::Addons`. Every page that names a plugin asks it on mount.
+    pub fn load_addons(&self, refresh: bool) -> Task<Message> {
+        let api = self.api.clone();
+        Task::perform(
+            async move { api.addons_state(Some(refresh)).await },
+            Message::Addons,
+        )
+    }
+
+    /// The plugins answered; no answer at all behaves like an old ewe (hide
+    /// nothing).
+    pub fn take_addons(&mut self, r: Result<Value, String>) {
+        match r {
+            Ok(v) => {
+                self.addons = Addons {
+                    loaded: true,
+                    state: v,
+                }
+            }
+            Err(_) => {
+                self.addons = Addons {
+                    loaded: true,
+                    ..Default::default()
+                }
+            }
+        }
+    }
+
     /// `refreshTheme()` as its own task.
     pub fn refresh_theme(&self) -> Task<Message> {
         let api = self.api.clone();

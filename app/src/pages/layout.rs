@@ -10,7 +10,6 @@ use ewe::widget::button;
 use serde_json::{Value, json};
 use settings_core::overrides::{self, Layout};
 
-use super::shortcuts::take_addons;
 use super::{Layers, PageMsg};
 use crate::app::Message;
 use crate::cx::{Cx, Ran};
@@ -103,7 +102,6 @@ pub struct State {
 pub enum Msg {
     /// A write-through came back (its toasts, its banner, the stores).
     Ran(Box<Ran>),
-    Addons(Result<Value, String>),
     Tiling(bool),
     Mode(&'static str),
     ColumnMoved(f64),
@@ -141,10 +139,7 @@ pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
     let layout = crate::job!(cx, ran, |api, st, fx, out| {
         overrides::load_layout(api, st).await;
     });
-    let api = cx.api.clone();
-    let addons = Task::perform(async move { api.addons_state(Some(false)).await }, |r| {
-        m(Msg::Addons(r))
-    });
+    let addons = cx.load_addons(false);
     Task::batch([layout, addons])
 }
 
@@ -182,10 +177,6 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             }
             st.column
                 .settle(settings_core::js::round(l.column_width * 100.0));
-            Task::none()
-        }
-        Msg::Addons(r) => {
-            take_addons(cx, r);
             Task::none()
         }
         Msg::Tiling(on) => crate::job!(cx, ran, |api, st, fx, out| {

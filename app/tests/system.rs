@@ -635,3 +635,90 @@ fn about_restarts_the_shell_only_after_asking_and_opens_komble() {
         "Error: Komble isn't installed, so there is nowhere to browse plugins."
     );
 }
+
+/// Standard base64 back to bytes (the test's own; padding allowed).
+fn unbase64(s: &str) -> Vec<u8> {
+    let val = |c: u8| match c {
+        b'A'..=b'Z' => c - b'A',
+        b'a'..=b'z' => c - b'a' + 26,
+        b'0'..=b'9' => c - b'0' + 52,
+        b'+' => 62,
+        _ => 63,
+    };
+    let clean: Vec<u8> = s.bytes().filter(|c| *c != b'=').collect();
+    let mut out = Vec::new();
+    for chunk in clean.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in chunk.iter().enumerate() {
+            n |= u32::from(val(*c)) << (18 - 6 * i);
+        }
+        for i in 0..chunk.len().saturating_sub(1) {
+            out.push((n >> (16 - 8 * i)) as u8);
+        }
+    }
+    out
+}
+
+/// CRC-32 (PNG's), bit by bit.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut c = 0xffff_ffffu32;
+    for b in bytes {
+        c ^= u32::from(*b);
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xedb8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+    }
+    !c
+}
+
+#[test]
+fn a_picture_is_turned_upright_by_its_exif_orientation() {
+    // 2×1: red | blue, stored on its side — EXIF orientation 6 (turn 90°
+    // clockwise): upright it is red over blue
+    let mut img = image::RgbaImage::new(2, 1);
+    img.put_pixel(0, 0, image::Rgba([255, 0, 0, 255]));
+    img.put_pixel(1, 0, image::Rgba([0, 0, 255, 255]));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let exif: [u8; 26] = [
+        0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, 0x01, 0x03, 0x00, 0x01,
+        0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    let mut chunk = Vec::new();
+    chunk.extend_from_slice(&(exif.len() as u32).to_be_bytes());
+    let mut body = b"eXIf".to_vec();
+    body.extend_from_slice(&exif);
+    chunk.extend_from_slice(&body);
+    chunk.extend_from_slice(&crc32(&body).to_be_bytes());
+    // after the signature (8) and IHDR (25)
+    png.splice(33..33, chunk);
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("phone.png");
+    std::fs::write(&pic, &png).unwrap();
+    let out = image::load_from_memory(&unbase64(&user::encode_face(&pic, false).unwrap()))
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(out.dimensions(), (512, 512));
+    let top = out.get_pixel(256, 16);
+    let bottom = out.get_pixel(256, 496);
+    assert!(top[0] > 200 && top[2] < 50, "top {top:?}");
+    assert!(bottom[2] > 200 && bottom[0] < 50, "bottom {bottom:?}");
+}
+
+#[test]
+fn a_second_add_waits_for_the_first_save() {
+    let (tap, core, mut run, mut a) = on("language", PageId::Language);
+    tap.hang("set_conf");
+    // one only the AUR has: no install, straight to the save
+    run.send(&mut a, &core, lang(language::Msg::OpenAdd));
+    run.send(&mut a, &core, lang(language::Msg::Add("ka_GE".into())));
+    run.send(&mut a, &core, lang(language::Msg::OpenAdd));
+    run.send(&mut a, &core, lang(language::Msg::Add("ka_GE".into())));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(300));
+    assert_eq!(tap.of("set_conf").len(), 1, "added twice");
+}

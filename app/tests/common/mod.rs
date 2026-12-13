@@ -26,6 +26,8 @@ pub struct Tap {
     pub demo: Demo,
     pub calls: Mutex<Vec<(String, Value)>>,
     pub overrides: Mutex<Vec<(String, Result<Value, String>)>>,
+    /// Commands that never answer from now on (a hung back end).
+    pub hung: Mutex<Vec<String>>,
 }
 
 impl Tap {
@@ -34,11 +36,22 @@ impl Tap {
             demo,
             calls: Mutex::new(Vec::new()),
             overrides: Mutex::new(Vec::new()),
+            hung: Mutex::new(Vec::new()),
         })
     }
 
     pub fn answer(&self, cmd: &str, v: Result<Value, String>) {
         self.overrides.lock().unwrap().push((cmd.to_string(), v));
+    }
+
+    /// `cmd` never answers from now on.
+    pub fn hang(&self, cmd: &str) {
+        self.hung.lock().unwrap().push(cmd.to_string());
+    }
+
+    /// `cmd` answers again.
+    pub fn unhang(&self, cmd: &str) {
+        self.hung.lock().unwrap().retain(|c| c != cmd);
     }
 
     pub fn calls(&self) -> Vec<(String, Value)> {
@@ -83,7 +96,15 @@ impl Fake for Tap {
     }
 
     fn hangs(&self, cmd: &str, args: &Value) -> bool {
-        self.demo.hangs(cmd, args)
+        let hung = self.hung.lock().unwrap().iter().any(|c| c == cmd) || self.demo.hangs(cmd, args);
+        if hung {
+            // asked, never answered: still written down
+            self.calls
+                .lock()
+                .unwrap()
+                .push((cmd.to_string(), args.clone()));
+        }
+        hung
     }
 }
 

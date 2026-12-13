@@ -32,9 +32,9 @@ use settings_core::net::{Conn, NetStatus, Wifi, bars, wants_credentials};
 
 use self::look::Secret;
 use self::vpn::{Add, Cred};
-use super::{Layers, PageMsg};
+use super::{Layers, PageId, PageMsg};
 use crate::app::{Message, after};
-use crate::cx::{Addons, Cx, Ran};
+use crate::cx::{Cx, Ran};
 use crate::parts::{self, glyph, group, kv, kv_mono, lead_row, page, row_of, toggle_row};
 
 /// The password field under a network being joined (it takes the focus).
@@ -52,6 +52,8 @@ pub struct State {
     pub pw_text: Secret,
     /// What a change is running on: an SSID, "wired" or a VPN's name.
     pub busy: String,
+    /// The Wi-Fi switch's change is out (a second press waits for it).
+    pub wifi_busy: bool,
     /// Show all the networks nearby, not just the first six.
     pub all_wifi: bool,
     pub hostname: String,
@@ -62,20 +64,22 @@ pub struct State {
     pub details: details::State,
     /// Answers numbered below this are an earlier opening's.
     floor: u64,
+    /// The newest reading asked for.
+    asked: u64,
     landed_status: u64,
     landed_conns: u64,
-    /// A `--shot` scene holds the page as a hung NetworkManager leaves it.
-    pub held: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// Read the network again (every 8 s, and after a change).
+    /// Read the network again (after a change).
     Refresh,
+    /// The 8 s poll: skipped while a reading is still out (a slow nmcli
+    /// never stacks readings).
+    Poll,
     Status(u64, Box<Ran<NetStatus>>),
     Conns(u64, Box<Ran<Vec<Conn>>>),
     Hostname(Result<String, String>),
-    Addons(Result<Value, String>),
     ToggleWifi,
     WifiSet(Box<Ran<()>>),
     /// A network's row: join it (or ask for its password first).
@@ -134,21 +138,19 @@ fn next_seq() -> u64 {
 /// the name, then the network.
 pub fn open(st: &mut State, cx: &mut Cx) -> Task<Message> {
     st.floor = SEQ.load(Ordering::Relaxed) + 1;
-    let api = cx.api.clone();
-    let addons = Task::perform(async move { api.addons_state(Some(false)).await }, |r| {
-        m(Msg::Addons(r))
-    });
+    let addons = cx.load_addons(false);
     let api = cx.api.clone();
     let host = Task::perform(async move { api.hostname_get().await }, |r| {
         m(Msg::Hostname(r))
     });
-    Task::batch([addons, host, refresh(cx)])
+    Task::batch([addons, host, refresh(st, cx)])
 }
 
 /// `refresh()`: `net_status`, then (whatever it answered) the saved
 /// profiles.
-fn refresh(cx: &Cx) -> Task<Message> {
+fn refresh(st: &mut State, cx: &Cx) -> Task<Message> {
     let seq = next_seq();
+    st.asked = seq;
     crate::job!(
         cx,
         move |r| m(Msg::Status(seq, Box::new(r))),
@@ -176,10 +178,19 @@ fn refresh_in(ms: u64) -> Task<Message> {
 
 pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
     match msg {
-        Msg::Refresh => refresh(cx),
+        // a timer or a reading that outlived the page (it starts over when
+        // shown again)
+        Msg::Refresh | Msg::Poll | Msg::Status(..) | Msg::Conns(..)
+            if cx.page != PageId::Network =>
+        {
+            Task::none()
+        }
+        Msg::Refresh => refresh(st, cx),
+        Msg::Poll if st.asked > st.landed_status => Task::none(),
+        Msg::Poll => refresh(st, cx),
         Msg::Status(seq, mut r) => {
             cx.landed(&mut r);
-            if st.held || seq < st.floor || seq <= st.landed_status {
+            if seq < st.floor || seq <= st.landed_status {
                 return Task::none();
             }
             st.landed_status = seq;
@@ -192,8 +203,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::Conns(seq, mut r) => {
             // the page works without the list: an error leaves it as it was
-            if !st.held
-                && seq >= st.floor
+            if seq >= st.floor
                 && seq > st.landed_conns
                 && let Some(c) = r.data.take()
             {
@@ -209,24 +219,14 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             }
             Task::none()
         }
-        Msg::Addons(r) => {
-            cx.addons.loaded = true;
-            match r {
-                Ok(v) => cx.addons.state = v,
-                // no answer at all: behave like an old ewe, hide nothing
-                Err(_) => {
-                    cx.addons = Addons {
-                        loaded: true,
-                        ..Default::default()
-                    }
-                }
-            }
-            Task::none()
-        }
         Msg::ToggleWifi => {
             let Some(s) = &st.status else {
                 return Task::none();
             };
+            if st.wifi_busy {
+                return Task::none();
+            }
+            st.wifi_busy = true;
             let on = !s.wifi_on;
             crate::job!(cx, |r| m(Msg::WifiSet(Box::new(r))), |api, st, fx, out| {
                 api.wifi_set(on).await?;
@@ -234,6 +234,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::WifiSet(mut r) => {
             cx.landed(&mut r);
+            st.wifi_busy = false;
             match r.failed.take() {
                 Some(e) => {
                     cx.fail(e);
@@ -272,7 +273,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             let Some(w) = st.status.as_ref().and_then(|s| s.wired.as_ref()) else {
                 return Task::none();
             };
-            if w.unavailable() {
+            if w.unavailable() || st.busy == "wired" {
                 return Task::none();
             }
             let (dev, on) = (w.dev.clone(), !w.on());
@@ -405,7 +406,9 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             match r.failed.take() {
                 Some(e) => cx.fail(e),
                 None => {
-                    let name = js::trim(&st.host_draft).to_string();
+                    // the name that was saved (the field may hold another
+                    // by now)
+                    let name = r.data.take().unwrap_or_default();
                     st.hostname = name.clone();
                     st.host_draft = name.clone();
                     cx.say(format!("This computer is now {name}"), Said::Success);
@@ -475,7 +478,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::Details(dm) => {
             let (t, changed) = details::update(&mut st.details, cx, dm);
             if changed {
-                Task::batch([t, refresh(cx)])
+                Task::batch([t, refresh(st, cx)])
             } else {
                 t
             }
@@ -507,7 +510,8 @@ fn connect(st: &mut State, cx: &mut Cx, ssid: String) -> Task<Message> {
     let Some(w) = s.wifi.iter().find(|w| w.ssid == ssid) else {
         return Task::none();
     };
-    if w.active {
+    // one join at a time: a second press waits for the first
+    if w.active || !st.busy.is_empty() {
         return Task::none();
     }
     let profile = s.profile_of(&ssid);
@@ -896,7 +900,7 @@ pub fn layers<'a>(st: &'a State, cx: &'a Cx) -> Layers<'a> {
 /// Every 8 s while the page is shown (`setInterval(refresh, 8000)`), and
 /// the armed Forget's 4 s.
 pub fn subscription(st: &State, _cx: &Cx) -> Subscription<Message> {
-    let mut subs = vec![ewe::iced::time::every(Duration::from_secs(8)).map(|_| m(Msg::Refresh))]; // ewe-lint: allow — Network.svelte's poll
+    let mut subs = vec![ewe::iced::time::every(Duration::from_secs(8)).map(|_| m(Msg::Poll))]; // ewe-lint: allow — Network.svelte's poll
     if st.details.forget_armed {
         subs.push(
             ewe::iced::time::every(Duration::from_secs(4)) // ewe-lint: allow — NetDetails.svelte's two-step Forget
@@ -906,24 +910,18 @@ pub fn subscription(st: &State, _cx: &Cx) -> Subscription<Message> {
     Subscription::batch(subs)
 }
 
-/// What mock-shots.sh clicked, typed or held (a hung command is a state
-/// held: its answer is never waited for).
+/// What mock-shots.sh clicked or typed (a command it hung hangs in the
+/// demo: `demo_scene`).
 pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
     let later = |ms: u64, msg: Msg| after(Duration::from_millis(ms), m(msg)); // ewe-lint: allow — the harness' steps
     let sheet = |st: &mut State, cx: &mut Cx| details::open(&mut st.details, cx, "1".into());
     match scene {
         "network-end" => crate::demo::scroll_end(),
-        "network-loading" => {
-            st.status = None;
-            st.conns.clear();
-            st.held = true;
-            Task::none()
-        }
+        // net_status hangs (demo_scene): "Checking the network…"
+        "network-loading" => Task::none(),
         "network-password" => update(st, cx, Msg::Connect("ნინოს ქსელი".into())),
-        "network-connecting" => {
-            st.busy = "Cafe Guest".into();
-            Task::none()
-        }
+        // wifi_connect hangs: the row as it joins
+        "network-connecting" => update(st, cx, Msg::Connect("Cafe Guest".into())),
         "network-vpn-credentials" => Task::batch([
             update(st, cx, Msg::VpnToggle("Work".into())),
             later(400, Msg::SceneScroll(Some("VPN"))),
@@ -949,13 +947,8 @@ pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
             sheet(st, cx),
             later(300, Msg::Details(details::Msg::Forget)),
         ]),
-        "network-details-loading" => {
-            st.details.uuid = "1".into();
-            st.details.d = None;
-            st.details.f = None;
-            st.details.held = true;
-            Task::none()
-        }
+        // net_conn_details hangs: the sheet before nmcli answers
+        "network-details-loading" => sheet(st, cx),
         _ => Task::none(),
     }
 }
@@ -1019,6 +1012,9 @@ pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
         d.extra.insert(format!("net:{k}"), v);
     };
     match scene {
+        "network-loading" => d.hang("net_status"),
+        "network-connecting" => d.hang("wifi_connect"),
+        "network-details-loading" => d.hang("net_conn_details"),
         "network-wifi-off" => {
             status["wifiOn"] = json!(false);
             status["active"] = json!([]);

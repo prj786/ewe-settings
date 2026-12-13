@@ -34,8 +34,6 @@ pub struct State {
     pub forget_armed: bool,
     /// The reading this sheet waits for (an older one never lands).
     seq: u64,
-    /// A `--shot` scene holds the sheet as a hung nmcli leaves it.
-    pub held: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -43,9 +41,11 @@ pub enum Msg {
     Loaded(u64, Box<Ran<ConnDetails>>),
     Close,
     Save,
-    Saved(Box<Ran<()>>),
+    /// The profile it was for (`uuid`): another sheet opened since never
+    /// takes its answer.
+    Saved(String, Box<Ran<()>>),
     Forget,
-    Forgot(Box<Ran<()>>),
+    Forgot(String, Box<Ran<()>>),
     /// 4 s after Forget was armed.
     Disarm,
     Auto(bool),
@@ -77,6 +77,9 @@ pub fn open(st: &mut State, cx: &Cx, uuid: String) -> Task<Message> {
     st.uuid = uuid.clone();
     st.load_error.clear();
     st.error.clear();
+    // an armed Forget or a running save belongs to the sheet it was in
+    st.forget_armed = false;
+    st.busy = false;
     st.d = None;
     st.f = None;
     st.seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
@@ -98,7 +101,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> (Task<Message>, bool) {
     match msg {
         Msg::Loaded(seq, mut r) => {
             cx.landed(&mut r);
-            if st.held || seq != st.seq {
+            if seq != st.seq {
                 return none;
             }
             match r.data.take() {
@@ -112,6 +115,8 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> (Task<Message>, bool) {
         }
         Msg::Close => {
             st.uuid.clear();
+            st.forget_armed = false;
+            st.busy = false;
             none
         }
         Msg::Save => {
@@ -130,15 +135,26 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> (Task<Message>, bool) {
             }
             st.busy = true;
             let (uuid, name) = (st.uuid.clone(), d.name.clone());
-            let t = crate::job!(cx, |r| m(Msg::Saved(Box::new(r))), |api, st, fx, out| {
-                api.net_conn_apply(uuid, changes).await?;
-                fx.applied(format!("{name} updated"));
-            });
+            let tag = uuid.clone();
+            let t = crate::job!(
+                cx,
+                move |r| m(Msg::Saved(tag, Box::new(r))),
+                |api, st, fx, out| {
+                    api.net_conn_apply(uuid, changes).await?;
+                    fx.applied(format!("{name} updated"));
+                }
+            );
             (t, false)
         }
-        Msg::Saved(mut r) | Msg::Forgot(mut r) => {
+        Msg::Saved(uuid, mut r) | Msg::Forgot(uuid, mut r) => {
             cx.landed(&mut r);
+            if uuid != st.uuid {
+                // the sheet shows another network now: its toast and banner
+                // stand, its error and its closing are not this one's
+                return (Task::none(), r.failed.is_none());
+            }
             st.busy = false;
+            st.forget_armed = false;
             match r.failed.take() {
                 Some(e) => {
                     st.error = e;
@@ -160,10 +176,15 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> (Task<Message>, bool) {
             };
             st.busy = true;
             let (uuid, name) = (st.uuid.clone(), d.name.clone());
-            let t = crate::job!(cx, |r| m(Msg::Forgot(Box::new(r))), |api, st, fx, out| {
-                api.net_conn_forget(uuid).await?;
-                fx.applied(format!("Forgot {name}"));
-            });
+            let tag = uuid.clone();
+            let t = crate::job!(
+                cx,
+                move |r| m(Msg::Forgot(tag, Box::new(r))),
+                |api, st, fx, out| {
+                    api.net_conn_forget(uuid).await?;
+                    fx.applied(format!("Forgot {name}"));
+                }
+            );
             (t, false)
         }
         Msg::Disarm => {

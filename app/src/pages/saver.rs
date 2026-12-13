@@ -53,11 +53,7 @@ pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
         ))
     });
     // `loadAddons()`: Insomnia is named only while it is installed and on
-    let api = cx.api.clone();
-    let addons = Task::perform(
-        async move { api.addons_state(Some(false)).await },
-        Message::Addons,
-    );
+    let addons = cx.load_addons(false);
     Task::batch([diag, addons])
 }
 

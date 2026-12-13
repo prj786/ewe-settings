@@ -998,6 +998,9 @@ fn every_scene_of_both_pages_sets_up() {
         let w = writes(&tap);
         let allowed: &[&str] = match scene {
             "network-vpn-credentials" => &["connection_set"],
+            // the click the reference made, on a command that hangs
+            "network-connecting" => &["wifi_connect"],
+            "bluetooth-pairing" => &["bt_pair"],
             "bluetooth-searching" => &["bt_scan"],
             _ => &[],
         };
@@ -1006,4 +1009,132 @@ fn every_scene_of_both_pages_sets_up() {
             "{scene} wrote {w:?}"
         );
     }
+}
+
+#[test]
+fn an_armed_forget_and_a_late_answer_stay_with_their_own_network() {
+    let (tap, core, mut run, mut a) = on_network("network");
+    run.send(&mut a, &core, net(network::Msg::Open("1".into())));
+    run.settle(&mut a, &core, SOON);
+    // Forget armed on office, the sheet closed, another network opened at once
+    run.send(&mut a, &core, det(details::Msg::Forget));
+    assert!(a.pages.network.details.forget_armed);
+    run.send(&mut a, &core, det(details::Msg::Close));
+    run.send(&mut a, &core, net(network::Msg::Open("2".into())));
+    run.settle(&mut a, &core, SOON);
+    assert!(!a.pages.network.details.forget_armed);
+    tap.take();
+    run.send(&mut a, &core, det(details::Msg::Forget));
+    run.settle(&mut a, &core, SOON);
+    assert!(
+        tap.of("net_conn_forget").is_empty(),
+        "one click forgot the next network"
+    );
+    // office's save failing late: not this sheet's error, and it stays open
+    let late = ewe_settings::cx::Ran::<()> {
+        failed: Some("Error: office is gone".into()),
+        ..Default::default()
+    };
+    run.send(
+        &mut a,
+        &core,
+        det(details::Msg::Saved("1".into(), Box::new(late))),
+    );
+    assert_eq!(a.pages.network.details.uuid, "2");
+    assert!(a.pages.network.details.error.is_empty());
+}
+
+#[test]
+fn a_slow_nmcli_never_stacks_polls_and_a_page_left_stops_reading() {
+    let (tap, core, mut run, mut a) = on_network("network");
+    tap.hang("net_status");
+    tap.take();
+    run.send(&mut a, &core, net(network::Msg::Poll));
+    run.send(&mut a, &core, net(network::Msg::Poll));
+    run.send(&mut a, &core, net(network::Msg::Poll));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    assert_eq!(tap.of("net_status").len(), 1, "polls stacked");
+    // after a change the page still reads at once (not a poll)
+    run.send(&mut a, &core, net(network::Msg::Refresh));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    assert_eq!(tap.of("net_status").len(), 2);
+    // left: a timer that fires later reads nothing
+    tap.unhang("net_status");
+    run.send(&mut a, &core, Message::Go(PageId::Bluetooth));
+    run.settle(&mut a, &core, SOON);
+    tap.take();
+    run.send(&mut a, &core, net(network::Msg::Refresh));
+    run.send(&mut a, &core, net(network::Msg::Poll));
+    run.settle(&mut a, &core, SOON);
+    assert!(tap.of("net_status").is_empty(), "the page left still read");
+}
+
+#[test]
+fn a_rename_says_the_name_that_was_saved() {
+    let (_tap, core, mut run, mut a) = on_network("network");
+    run.send(&mut a, &core, net(network::Msg::HostDraft("studio".into())));
+    run.send(&mut a, &core, net(network::Msg::HostSave));
+    // typed on while hostnamectl ran
+    run.send(
+        &mut a,
+        &core,
+        net(network::Msg::HostDraft("studio-2".into())),
+    );
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(a.pages.network.hostname, "studio");
+    assert_eq!(a.cx.said.as_deref(), Some("This computer is now studio"));
+}
+
+#[test]
+fn a_second_press_waits_for_the_first() {
+    // the Wi-Fi switch
+    let (tap, core, mut run, mut a) = on_network("network");
+    tap.hang("wifi_set");
+    tap.take();
+    run.send(&mut a, &core, net(network::Msg::ToggleWifi));
+    run.send(&mut a, &core, net(network::Msg::ToggleWifi));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    assert_eq!(tap.of("wifi_set").len(), 1);
+    // joining a network
+    tap.hang("wifi_connect");
+    run.send(
+        &mut a,
+        &core,
+        net(network::Msg::Connect("Cafe Guest".into())),
+    );
+    run.send(
+        &mut a,
+        &core,
+        net(network::Msg::Connect("Cafe Guest".into())),
+    );
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    assert_eq!(tap.of("wifi_connect").len(), 1);
+    // the wired switch
+    let (tap, core, mut run, mut a) = on_network("network-wired");
+    tap.hang("wired_set");
+    tap.take();
+    run.send(&mut a, &core, net(network::Msg::ToggleWired));
+    run.send(&mut a, &core, net(network::Msg::ToggleWired));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    assert_eq!(tap.of("wired_set").len(), 1);
+    // a Bluetooth device's Connect
+    let (tap, core, mut run) = (
+        Tap::new(Demo::for_scene("bluetooth", true)),
+        core,
+        Runner::new(),
+    );
+    let mut a = started(&tap, &core, &mut run);
+    run.send(&mut a, &core, Message::Go(PageId::Bluetooth));
+    run.settle(&mut a, &core, SOON);
+    tap.hang("bt_connect");
+    tap.hang("bt_disconnect");
+    tap.take();
+    let addr = a.pages.bluetooth.status.as_ref().unwrap().devices[0]
+        .address
+        .clone();
+    run.send(&mut a, &core, bt(bluetooth::Msg::Connect(addr.clone())));
+    run.send(&mut a, &core, bt(bluetooth::Msg::Connect(addr)));
+    run.settle(&mut a, &core, std::time::Duration::from_millis(200));
+    let asked = tap.of("bt_connect").len() + tap.of("bt_disconnect").len();
+    assert_eq!(asked, 1);
 }

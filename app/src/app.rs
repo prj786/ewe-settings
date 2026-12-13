@@ -123,7 +123,7 @@ impl Settings {
                 Message::Version,
             )
         };
-        let addons = self.load_addons(false);
+        let addons = self.cx.load_addons(false);
         let page = self.pages.open(self.cx.page, &mut self.cx);
         Task::batch([
             page,
@@ -133,14 +133,6 @@ impl Settings {
             version,
             Task::done(Message::Probe),
         ])
-    }
-
-    fn load_addons(&self, refresh: bool) -> Task<Message> {
-        let api = self.cx.api.clone();
-        Task::perform(
-            async move { api.addons_state(Some(refresh)).await },
-            Message::Addons,
-        )
     }
 
     /// The page on screen becomes `p` (a click, a key, a result, `--page`).
@@ -404,24 +396,14 @@ impl App for Settings {
                 Task::none()
             }
             Message::Addons(r) => {
-                self.cx.addons.loaded = true;
-                match r {
-                    Ok(v) => self.cx.addons.state = v,
-                    // no answer at all: behave like an old ewe, hide nothing
-                    Err(_) => {
-                        self.cx.addons = crate::cx::Addons {
-                            loaded: true,
-                            ..Default::default()
-                        }
-                    }
-                }
+                self.cx.take_addons(r);
                 Task::none()
             }
             Message::Focused => {
                 // plugins are installed in Komble, next door: their rows appear
                 // without a relaunch; the shell and the look are asked again
                 Task::batch([
-                    self.load_addons(true),
+                    self.cx.load_addons(true),
                     Task::done(Message::Probe),
                     self.cx.refresh_theme(),
                 ])

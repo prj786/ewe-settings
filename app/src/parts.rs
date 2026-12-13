@@ -775,15 +775,7 @@ impl<'a> From<Select<'a>> for Element<'a, Message> {
         if sel.dim {
             list = list.disabled(true);
         } else {
-            let now = sel.value;
-            let picked = sel.picked;
-            list = list.on_change(move |c: Choice| {
-                if c.value == now {
-                    Message::Nothing
-                } else {
-                    picked(c.value)
-                }
-            });
+            list = list.on_change(another(sel.value, sel.picked));
         }
         // the CSS box: `padding + text + gap + chevron + padding`, to a pixel
         crate::grid::fit(
@@ -794,6 +786,23 @@ impl<'a> From<Select<'a>> for Element<'a, Message> {
             10.0 * s.control_md,
         )
         .into()
+    }
+}
+
+/// What picking `c` sends: nothing for the value already shown (iced's pick
+/// list reports every click; bits-ui's `onValueChange` only another value —
+/// re-picking a Resolution re-applied it and opened the revert dialog, a
+/// Zone ran timedatectl and asked for a password), else `picked(value)`.
+fn another<'a>(
+    now: String,
+    picked: Box<dyn Fn(String) -> Message + 'a>,
+) -> impl Fn(Choice) -> Message + 'a {
+    move |c: Choice| {
+        if c.value == now {
+            Message::Nothing
+        } else {
+            picked(c.value)
+        }
     }
 }
 
@@ -1792,6 +1801,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn picking_the_value_shown_sends_nothing() {
+        let pick = another("b".into(), Box::new(Message::Copy));
+        let c = |v: &str| Choice {
+            value: v.into(),
+            label: v.to_uppercase(),
+        };
+        assert!(matches!(pick(c("b")), Message::Nothing));
+        assert!(matches!(pick(c("a")), Message::Copy(v) if v == "a"));
+    }
+
+    #[test]
     fn a_slider_shows_the_steps_decimals() {
         let mut h = SliderHold::default();
         assert_eq!(h.shown(85.0, 1.0), 85.0);
@@ -1803,5 +1823,11 @@ mod tests {
         assert_eq!(h.shown(85.0, 1.0), 85.0);
         assert_eq!(decimals(0.05), 2);
         assert_eq!(decimals(20.0), 0);
+        // f32 noise never reaches the readout or the write
+        let mut h = SliderHold::default();
+        h.moved(from_widget(0.2f32));
+        assert_eq!(h.shown(0.0, 0.1), 0.2);
+        assert_eq!(h.released(), Some(0.2));
+        assert_eq!(settings_core::js::num(from_widget(0.2f32)), "0.2");
     }
 }

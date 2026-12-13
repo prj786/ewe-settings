@@ -87,6 +87,8 @@ pub struct State {
     /// `spell_info`: `{ enabled, auto, confAvailable, chosen, available, … }`.
     pub spell: Option<Value>,
     pub spell_busy: bool,
+    /// A spelling language being added (its save is out).
+    pub adding: bool,
     pub show_add: bool,
     pub add_query: String,
     loc_seq: u64,
@@ -471,7 +473,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::Add(code) => {
-            if st.spell_busy {
+            if st.spell_busy || st.adding {
                 return Task::none();
             }
             let Some(d) = st.available().into_iter().find(|d| d.code == code) else {
@@ -493,6 +495,8 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             }
             // a dictionary only the AUR has: Komble is asked after the save
             let then_komble = (d.state == "aur").then(|| d.clone());
+            // a second Add waits for this one's save
+            st.adding = true;
             crate::job!(
                 cx,
                 |r| m(Msg::SpellDone(Box::new(r))),
@@ -514,6 +518,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         }
         Msg::SpellDone(mut r) => {
             st.spell_busy = false;
+            st.adding = false;
             cx.landed(&mut r);
             let mut tasks = Vec::new();
             match r.failed.take() {

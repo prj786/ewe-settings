@@ -1086,3 +1086,15 @@ fn overrides_that_cannot_be_read_keep_the_page_from_writing() {
     let mut ui = test::app(&a, &core);
     assert!(ui.has_text("Reading the input settings…"));
 }
+
+#[test]
+fn the_per_window_switch_waits_for_the_daemon() {
+    let (tap, core, mut run, mut a) = window(Demo::new(true), Some(Ok(layouts_batch())), None);
+    go(&mut a, &core, &mut run, PageId::Input);
+    tap.hang("per_window_kb");
+    tap.take();
+    run.send(&mut a, &core, inp(input::Msg::PerWindow(true)));
+    run.send(&mut a, &core, inp(input::Msg::PerWindow(true)));
+    run.settle(&mut a, &core, Duration::from_millis(300));
+    assert_eq!(tap.of("per_window_kb").len(), 1);
+}

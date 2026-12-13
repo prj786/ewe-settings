@@ -531,3 +531,44 @@ fn every_look_scene_sets_up() {
         assert!(ui.has_text(a.cx.page.label()), "{scene}");
     }
 }
+
+#[test]
+fn a_typed_custom_accent_is_written_as_rrggbb() {
+    for (typed, want) in [
+        ("  #3A86FF ", "#3a86ff"),
+        ("#abc", "#aabbcc"),
+        ("#cc3a86ff", "#3a86ff"),
+    ] {
+        let (tap, core, mut run) = (Tap::new(Demo::new(true)), core(), Runner::new());
+        let mut a = started(&tap, &core, &mut run);
+        run.settle(&mut a, &core, SOON);
+        tap.take();
+        run.send(&mut a, &core, look(appearance::Msg::CustomOpen));
+        run.send(
+            &mut a,
+            &core,
+            look(appearance::Msg::CustomHex(typed.into())),
+        );
+        run.send(&mut a, &core, look(appearance::Msg::CustomApply));
+        run.settle(&mut a, &core, SOON);
+        assert_eq!(
+            tap.of("write_prefs")[0],
+            json!({ "patch": { "accent": want } }),
+            "{typed:?}"
+        );
+        assert_eq!(tap.of("apply_colorscheme")[0]["accent"], json!(want));
+    }
+    // not a colour: nothing is written
+    let (tap, core, mut run) = (Tap::new(Demo::new(true)), core(), Runner::new());
+    let mut a = started(&tap, &core, &mut run);
+    run.settle(&mut a, &core, SOON);
+    tap.take();
+    run.send(
+        &mut a,
+        &core,
+        look(appearance::Msg::CustomHex("blue".into())),
+    );
+    run.send(&mut a, &core, look(appearance::Msg::CustomApply));
+    run.settle(&mut a, &core, SOON);
+    assert!(tap.of("write_prefs").is_empty());
+}

@@ -66,14 +66,17 @@ pub struct Demo {
     pub walls: Vec<String>,
     /// hypr/generated/wallpapers.conf.
     pub wall_conf: String,
-    /// quickshell/animations.json never answers ("Reading the animations…").
-    pub hang_anim: bool,
     /// `scheme import` fails.
     pub import_fails: bool,
     /// user-theme.json (write_prefs merges into it).
     prefs: Mutex<Value>,
     /// What a page's scene set for its own answers (`pages::<page>::demo_scene`
     /// writes, `pages::<page>::demo` reads): free-form, by the page's keys.
+    /// Two keys every page may use, read before anything else answers:
+    /// `cmd:<command>` — that command's answer (`{"$error": "…"}` fails it);
+    /// `file:<rel>` — what `read_config` reads from that file. And `hangs`:
+    /// a list of commands (or `read_config:<rel>`) that never answer — a
+    /// page's "Reading…" or "Connecting…" state, as a hung back end leaves it.
     pub extra: std::collections::BTreeMap<String, Value>,
 }
 
@@ -89,7 +92,6 @@ impl Demo {
             user_scheme: false,
             walls: Vec::new(),
             wall_conf: String::new(),
-            hang_anim: false,
             import_fails: false,
             prefs: Mutex::new(scenes("prefs")),
             extra: Default::default(),
@@ -122,7 +124,7 @@ impl Demo {
                 d.walls.push("/home/nino/Videos/waves.mp4".into());
                 d.wall_conf = conf("/home/nino/Videos/waves.mp4");
             }
-            "animations-loading" => d.hang_anim = true,
+            "animations-loading" => d.hang("read_config:quickshell/animations.json"),
             _ => {}
         }
         crate::pages::demo_scene(&mut d, base(scene));
@@ -190,6 +192,27 @@ impl Demo {
         ])
     }
 
+    /// `d.hang(cmd)`: `cmd` never answers in this scene.
+    pub fn hang(&mut self, what: &str) {
+        let list = self
+            .extra
+            .entry("hangs".into())
+            .or_insert_with(|| json!([]));
+        if let Some(a) = list.as_array_mut() {
+            a.push(json!(what));
+        }
+    }
+
+    /// `d.answer(cmd, v)`: `cmd` answers `v` in this scene.
+    pub fn answer(&mut self, cmd: &str, v: Value) {
+        self.extra.insert(format!("cmd:{cmd}"), v);
+    }
+
+    /// `d.file(rel, text)`: `read_config` finds `text` in `rel`.
+    pub fn file(&mut self, rel: &str, text: impl Into<String>) {
+        self.extra.insert(format!("file:{rel}"), json!(text.into()));
+    }
+
     fn addons() -> Value {
         let plugins = json!([
             { "id": "ewe.clipboard", "name": "Clipboard & emoji", "description": "Clipboard history and an emoji picker under a scissors icon in the bar; records copies, never passwords.", "kinds": ["bar-widget", "panel", "service"], "barWidget": { "defaultSection": "right" }, "enabled": true, "valid": true },
@@ -204,6 +227,22 @@ impl Demo {
 impl Fake for Demo {
     fn invoke(&self, cmd: &str, a: &Value) -> Result<Value, String> {
         let str_arg = |k: &str| a.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+        // a scene's own answers first, then the page that owns the command,
+        // then dev-mock.html's
+        if let Some(v) = self.extra.get(&format!("cmd:{cmd}")) {
+            return match v.get("$error").and_then(Value::as_str) {
+                Some(e) => Err(e.to_string()),
+                None => Ok(v.clone()),
+            };
+        }
+        if cmd == "read_config"
+            && let Some(v) = self.extra.get(&format!("file:{}", str_arg("rel")))
+        {
+            return Ok(v.clone());
+        }
+        if let Some(r) = crate::pages::demo(self, cmd, a) {
+            return r;
+        }
         Ok(match cmd {
             "hyprctl_query" => {
                 let args: Vec<String> =
@@ -216,8 +255,10 @@ impl Fake for Demo {
             }
             "read_config" => match str_arg("rel").as_str() {
                 "hypr/generated/wallpapers.conf" => json!(self.wall_conf),
+                "hypr/SHORTCUTS.md" => json!(SHORTCUTS_MD),
                 _ => json!(""),
             },
+            "desktop_apps" => desktop_apps(),
             "read_prefs" => self.prefs.lock().map(|p| p.clone()).unwrap_or_default(),
             "write_prefs" => {
                 let mut p = self.prefs.lock().map_err(|e| e.to_string())?;
@@ -248,18 +289,30 @@ impl Fake for Demo {
             "run_evals" | "poke_shell" | "write_config" | "apply_colorscheme"
             | "hyprctl_reload" => Value::Null,
             "restart_shell" => Value::Null,
-            // the commands of the other pages: their own modules answer
-            _ => match crate::pages::demo(self, cmd, a) {
-                Some(r) => r?,
-                // dev-mock.html's default
-                None => json!(""),
-            },
+            // dev-mock.html's default
+            _ => json!(""),
         })
     }
 
     fn hangs(&self, cmd: &str, a: &Value) -> bool {
-        self.hang_anim && cmd == "read_config" && a["rel"] == "quickshell/animations.json"
+        let file = format!("{cmd}:{}", a["rel"].as_str().unwrap_or(""));
+        self.extra
+            .get("hangs")
+            .and_then(Value::as_array)
+            .is_some_and(|l| l.iter().any(|h| h == cmd || h == file.as_str()))
     }
+}
+
+/// dev-mock.html's `hypr/SHORTCUTS.md`: two groups.
+pub const SHORTCUTS_MD: &str = "## Windows\n| Super + Q | Close the window |\n| Super + F | Fullscreen |\n## Workspaces\n| Super + 1 … 9 | Go to a workspace |\n| Super + Shift + 1 … 9 | Move the window there |";
+
+/// dev-mock.html's `desktop_apps` (Startup apps and Window rules ask it).
+pub fn desktop_apps() -> Value {
+    json!([
+        { "id": "helium", "name": "Helium", "exec": "helium %U", "icon": "helium", "comment": "Web browser" },
+        { "id": "kitty", "name": "kitty", "exec": "kitty", "icon": "kitty", "comment": "Terminal" },
+        { "id": "org.gnome.Nautilus", "name": "Files", "exec": "nautilus", "icon": "files", "comment": "Your files" }
+    ])
 }
 
 /// A scene without its narrow-window suffix (`appearance-w560` → `appearance`).

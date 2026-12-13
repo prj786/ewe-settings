@@ -556,21 +556,8 @@ fn rule(name: &str, class: &str, ws: f64, mode: &str) -> Val {
 /// scene sets them as the page would have read them), the sheet, a list open.
 pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
-        "windowrules" => {
-            st.rules = vec![
-                rule("Helium", "helium", 2.0, ""),
-                rule("kitty", "kitty", 0.0, "float"),
-                rule("Files", "org.gnome.Nautilus", 3.0, "tile"),
-            ];
-        }
         "windowrules-add" => st.show_add = true,
-        "windowrules-select" => {
-            st.rules = vec![
-                rule("Helium", "helium", 2.0, ""),
-                rule("kitty", "kitty", 0.0, "float"),
-            ];
-            st.menu = Some((0, Which::Workspace));
-        }
+        "windowrules-select" => st.menu = Some((0, Which::Workspace)),
         _ => {}
     }
     Task::none()
@@ -585,5 +572,21 @@ pub fn demo(
     None
 }
 
-/// What a `--shot` scene changes in the demo's answers for this page.
-pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}
+/// What a `--shot` scene changes in the demo's answers for this page: the
+/// rules file the page reads (mock-shots.sh's three rules; two for the open
+/// list).
+pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+    let mut rules = vec![
+        rule("Helium", "helium", 2.0, ""),
+        rule("kitty", "kitty", 0.0, "float"),
+    ];
+    match scene {
+        "windowrules" => rules.push(rule("Files", "org.gnome.Nautilus", 3.0, "tile")),
+        "windowrules-select" => {}
+        _ => return,
+    }
+    d.file(
+        FILE,
+        Val::from_pairs([("rules", Val::Arr(rules))]).stringify(0),
+    );
+}

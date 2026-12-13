@@ -274,24 +274,20 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
     Subscription::none()
 }
 
-/// The two apps of the `startup` scene (mock-shots.sh).
-fn scene_apps() -> Vec<Val> {
+/// The two apps of the `startup` scene (mock-shots.sh), as the file holds
+/// them.
+fn scene_file() -> String {
     let app = |name: &str, on: bool| {
-        Val::from_pairs([
-            ("name", Val::from(name)),
-            ("exec", Val::from(name.to_lowercase())),
-            ("icon", Val::from(name.to_lowercase())),
-            ("enabled", Val::Bool(on)),
-        ])
+        serde_json::json!({ "name": name, "exec": name.to_lowercase(),
+            "icon": name.to_lowercase(), "enabled": on })
     };
-    vec![app("Helium", true), app("kitty", false)]
+    serde_json::json!({ "apps": [app("Helium", true), app("kitty", false)] }).to_string()
 }
 
 /// The reference scenes: the two apps (the demo answers no file, so the
 /// scene sets them as the page would have read them), the sheet, a query.
 pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
-        "startup" => st.apps = scene_apps(),
         "startup-add" => st.show_add = true,
         "startup-add-nomatch" => {
             st.show_add = true;
@@ -302,26 +298,20 @@ pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     Task::none()
 }
 
-/// dev-mock.html's `desktop_apps` (Startup apps and Window rules ask it).
-pub fn demo_apps() -> Value {
-    serde_json::json!([
-        { "id": "helium", "name": "Helium", "exec": "helium %U", "icon": "helium", "comment": "Web browser" },
-        { "id": "kitty", "name": "kitty", "exec": "kitty", "icon": "kitty", "comment": "Terminal" },
-        { "id": "org.gnome.Nautilus", "name": "Files", "exec": "nautilus", "icon": "files", "comment": "Your files" }
-    ])
-}
-
 /// dev-mock.html's answers this page owns (None: not this page's command).
 pub fn demo(
     _d: &crate::demo::Demo,
     cmd: &str,
     _args: &serde_json::Value,
 ) -> Option<Result<serde_json::Value, String>> {
-    match cmd {
-        "desktop_apps" => Some(Ok(demo_apps())),
-        _ => None,
-    }
+    let _ = cmd;
+    None
 }
 
-/// What a `--shot` scene changes in the demo's answers for this page.
-pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}
+/// What a `--shot` scene changes in the demo's answers for this page: the
+/// file the page reads.
+pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+    if scene == "startup" {
+        d.file(FILE, scene_file());
+    }
+}

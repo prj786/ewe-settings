@@ -52,8 +52,6 @@ pub struct State {
     /// Answers numbered below this are an earlier opening's.
     floor: u64,
     landed: u64,
-    /// A `--shot` scene holds the page as a hung ewe-bt leaves it.
-    pub held: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -119,7 +117,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
         Msg::Refresh => refresh(cx),
         Msg::Status(seq, mut r) => {
             cx.landed(&mut r);
-            if st.held || seq < st.floor || seq <= st.landed {
+            if seq < st.floor || seq <= st.landed {
                 return Task::none();
             }
             st.landed = seq;
@@ -225,6 +223,9 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             let Some(d) = device(st, &address) else {
                 return Task::none();
             };
+            if !st.busy.is_empty() {
+                return Task::none();
+            }
             st.busy = address.clone();
             cx.error.clear();
             let (name, connected) = (d.name.clone(), d.connected);
@@ -484,17 +485,11 @@ pub fn subscription(st: &State, _cx: &Cx) -> Subscription<Message> {
 /// What mock-shots.sh clicked or held.
 pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
-        "bluetooth-loading" => {
-            st.status = None;
-            st.held = true;
-            Task::none()
-        }
+        // bt_status hangs (demo_scene): "Checking Bluetooth…"
+        "bluetooth-loading" => Task::none(),
         "bluetooth-searching" => update(st, cx, Msg::Search),
         // bt_pair hangs: the row as it waits for the shell's prompt
-        "bluetooth-pairing" => {
-            st.busy = "EE:FF".into();
-            Task::none()
-        }
+        "bluetooth-pairing" => update(st, cx, Msg::Pair("EE:FF".into())),
         "bluetooth-menu" => {
             st.menu = Some("AA:BB".into());
             Task::none()
@@ -533,8 +528,11 @@ fn mock_status() -> Value {
 /// What a `--shot` scene changes in the demo's answers for this page.
 pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
     // `?shell=down`: the shell answers nothing
-    if scene == "bluetooth-shell-down" {
-        d.shell_down = true;
+    match scene {
+        "bluetooth-shell-down" => d.shell_down = true,
+        "bluetooth-loading" => d.hang("bt_status"),
+        "bluetooth-pairing" => d.hang("bt_pair"),
+        _ => {}
     }
     let mut status = mock_status();
     let v = match scene {

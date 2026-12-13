@@ -27,7 +27,6 @@ pub struct State {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Ran(Box<Ran<Vec<Line>>>),
-    Addons(Result<serde_json::Value, String>),
 }
 
 fn m(msg: Msg) -> Message {
@@ -36,10 +35,7 @@ fn m(msg: Msg) -> Message {
 
 pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
     // loadAddons() beside the read, as the page's onMount did
-    let api = cx.api.clone();
-    let addons = Task::perform(async move { api.addons_state(Some(false)).await }, |r| {
-        m(Msg::Addons(r))
-    });
+    let addons = cx.load_addons(false);
     let read = crate::job!(cx, |r| m(Msg::Ran(Box::new(r))), |api, st, fx, out| {
         // a missing file is no rows (the empty state)
         out.data = Some(
@@ -52,31 +48,12 @@ pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
     Task::batch([addons, read])
 }
 
-/// The page's `addons` store took `ewe-plugin list` (as App.svelte's).
-pub fn take_addons(cx: &mut Cx, r: Result<serde_json::Value, String>) {
-    cx.addons.loaded = true;
-    match r {
-        Ok(v) => cx.addons.state = v,
-        // no answer at all: behave like an old ewe, hide nothing
-        Err(_) => {
-            cx.addons = Addons {
-                loaded: true,
-                ..Default::default()
-            }
-        }
-    }
-}
-
 pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
     match msg {
         Msg::Ran(mut r) => {
             cx.landed(&mut r);
             st.rows = r.data.take().unwrap_or_default();
             st.loaded = true;
-            Task::none()
-        }
-        Msg::Addons(r) => {
-            take_addons(cx, r);
             Task::none()
         }
     }
@@ -215,27 +192,19 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
     Subscription::none()
 }
 
-/// dev-mock.html's SHORTCUTS.md: two groups.
-pub const MOCK_MD: &str = "## Windows\n| Super + Q | Close the window |\n| Super + F | Fullscreen |\n## Workspaces\n| Super + 1 … 9 | Go to a workspace |\n| Super + Shift + 1 … 9 | Move the window there |";
+/// dev-mock.html's SHORTCUTS.md: two groups (the demo's answer).
+pub const MOCK_MD: &str = crate::demo::SHORTCUTS_MD;
 
 /// ewe's real SHORTCUTS.md (the ref's `.dev-mock/SHORTCUTS.md`).
 pub const REAL_MD: &str = include_str!("../../demo/SHORTCUTS.md");
 
-/// The reference scenes: the demo's file (the demo answers none, so the
-/// scene sets what the page would have read), ewe's real one, none.
-pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
-    st.loaded = true;
+/// The reference scenes: the demo's file, ewe's real one (at its end),
+/// none — each read by the page as it opens ([`demo_scene`] sets the file).
+pub fn scene(_st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
-        "shortcuts" => st.rows = shortcuts_model(MOCK_MD),
-        "shortcuts-full" => st.rows = shortcuts_model(REAL_MD),
-        "shortcuts-full-end" => {
-            st.rows = shortcuts_model(REAL_MD);
-            return Task::done(Message::Nothing).chain(crate::demo::scroll_end());
-        }
-        "shortcuts-empty" => st.rows.clear(),
-        _ => {}
+        "shortcuts-full-end" => crate::demo::scroll_end(),
+        _ => Task::none(),
     }
-    Task::none()
 }
 
 /// dev-mock.html's answers this page owns (None: not this page's command).
@@ -247,8 +216,15 @@ pub fn demo(
     None
 }
 
-/// What a `--shot` scene changes in the demo's answers for this page.
-pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}
+/// What a `--shot` scene changes in the demo's answers for this page: the
+/// file the page reads.
+pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+    match scene {
+        "shortcuts-full" | "shortcuts-full-end" => d.file(FILE, REAL_MD),
+        "shortcuts-empty" => d.file(FILE, ""),
+        _ => {}
+    }
+}
 
 #[cfg(test)]
 mod tests {

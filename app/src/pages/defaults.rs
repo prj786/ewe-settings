@@ -40,8 +40,6 @@ pub struct State {
     pub loaded: bool,
     /// The newest read: an older answer never lands over it.
     seq: u64,
-    /// A scene holds the page before its answers (`defaults-loading`).
-    hold: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -220,7 +218,6 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 None => crate::app::after(Duration::from_millis(400), m(Msg::Refresh)), // ewe-lint: allow — the page's setTimeout(refresh, 400)
             }
         }
-        Msg::Refresh if st.hold => Task::none(),
         Msg::Refresh => refresh(st, cx),
     }
 }
@@ -267,12 +264,7 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
 /// `hangs` is the window's), so the scene drops the answers that came and
 /// any to come; `defaults-select` — the Browser list open — no scene can
 /// open: iced's pick_list keeps whether it is open to itself.
-pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
-    if scene == "defaults-loading" {
-        st.loaded = false;
-        st.seq += 1;
-        st.hold = true;
-    }
+pub fn scene(_st: &mut State, _cx: &mut Cx, _scene: &str) -> Task<Message> {
     Task::none()
 }
 
@@ -330,7 +322,11 @@ pub fn demo(_d: &crate::demo::Demo, cmd: &str, args: &Value) -> Option<Result<Va
 }
 
 /// No changes: `defaults-loading` is set up by [`scene`].
-pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}
+pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+    if scene == "defaults-loading" {
+        d.hang("mime_default");
+    }
+}
 
 #[cfg(test)]
 mod tests {

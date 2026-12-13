@@ -63,6 +63,8 @@ pub struct State {
     pub mice: Vec<String>,
     pub has_touchpad: bool,
     pub per_window_kb: bool,
+    /// The per-window switch's change is out.
+    pub per_window_busy: bool,
     /// Device name → its overrides (`input-devices.json`).
     pub dev: Val,
     /// "" = all pointing devices (the global `input {}`), else one device.
@@ -88,6 +90,7 @@ impl Default for State {
             mice: Vec::new(),
             has_touchpad: false,
             per_window_kb: false,
+            per_window_busy: false,
             dev: Val::obj(),
             target: String::new(),
             show_add: false,
@@ -419,6 +422,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             Task::none()
         }
         Msg::PerWindowDone(mut r) => {
+            st.per_window_busy = false;
             cx.landed(&mut r);
             if let Some(v) = r.data {
                 st.per_window_kb = v;
@@ -495,7 +499,9 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                 false,
             )
         }
+        Msg::PerWindow(_) if st.per_window_busy => Task::none(),
         Msg::PerWindow(on) => {
+            st.per_window_busy = true;
             let action = if on { "on" } else { "off" };
             crate::job!(
                 cx,

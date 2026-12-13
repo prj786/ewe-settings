@@ -54,8 +54,6 @@ pub struct State {
     polls: u32,
     /// A refresh is on its way (the next tick waits for it).
     refreshing: bool,
-    /// A scene holds the page before the shell answers (`user-loading`).
-    hold: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -289,9 +287,24 @@ fn to_png(path: PathBuf, crop: bool, failed: &'static str) -> Task<Message> {
     )
 }
 
-/// The 512² PNG of the picture at `path`, base64.
+/// The 512² PNG of the picture at `path`, base64 — turned upright first by
+/// its EXIF orientation (a phone's portrait JPEG is stored on its side; the
+/// browser's canvas drew it upright).
 pub fn encode_face(path: &std::path::Path, crop: bool) -> Result<String, String> {
-    let img = image::open(path).map_err(|e| e.to_string())?;
+    use image::ImageDecoder;
+    let fail = |e: image::ImageError| e.to_string();
+    let decoder = image::ImageReader::open(path)
+        .map_err(|e| e.to_string())?
+        .with_guessed_format()
+        .map_err(|e| e.to_string())?
+        .into_decoder()
+        .map_err(fail)?;
+    let mut decoder = decoder;
+    let orientation = decoder
+        .orientation()
+        .unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(fail)?;
+    img.apply_orientation(orientation);
     let img = if crop {
         let side = img.width().min(img.height());
         img.crop_imm(
@@ -344,7 +357,6 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             st.sync_app = v;
             Task::none()
         }
-        Msg::Info(_) | Msg::Cloud(_) | Msg::Google(_) | Msg::GClient(_) if st.hold => Task::none(),
         Msg::Info(r) => {
             match r {
                 Ok(v) => st.info = Some(v),
@@ -389,7 +401,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
                         || !yes(c, "signedIn")
                 }
             } || st.google.as_ref().is_some_and(|g| yes(g, "busy"));
-            let read = if (live || st.polls.is_multiple_of(7)) && !st.hold {
+            let read = if live || st.polls.is_multiple_of(7) {
                 refresh(st, cx)
             } else {
                 Task::none()
@@ -937,8 +949,7 @@ pub fn subscription(st: &State, _cx: &Cx) -> Subscription<Message> {
 /// The reference scenes (mock-shots.sh): scrolled to the end, a picture in
 /// the Rounded shape, the conflict with Settings sync at the top, the name
 /// being edited, Google connected at the end; `user-loading` — the shell not
-/// answering yet: the demo cannot hold a page's command, so the scene drops
-/// the answers.
+/// answering yet (`qs ipc` hangs in the demo).
 pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
         "user-end" | "user-google" => crate::demo::scroll_end(),
@@ -948,14 +959,6 @@ pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
             pictures(st, cx)
         }
         "user-edit-name" => update(st, cx, Msg::EditName),
-        "user-loading" => {
-            st.hold = true;
-            st.cloud = None;
-            st.google = None;
-            st.gclient = None;
-            st.cloud_src = None;
-            Task::none()
-        }
         _ => Task::none(),
     }
 }
@@ -1028,6 +1031,8 @@ pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
         "user-signedout" => flag(d, "user_signedout"),
         "user-google" => flag(d, "user_google"),
         "user-shelldown" => d.shell_down = true,
+        // `qs ipc` hangs: the shell not answering yet
+        "user-loading" => d.hang("qs_ipc"),
         _ => {}
     }
 }

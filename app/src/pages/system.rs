@@ -30,8 +30,6 @@ pub struct State {
     pub browser_name: String,
     /// "Restart the shell?" is up.
     pub confirm_restart: bool,
-    /// A scene holds the page before the checks answer (`system-loading`).
-    hold: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -100,11 +98,7 @@ fn or_dash(s: &str) -> String {
 
 pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
     // `loadAddons()`, then the checks and the browser's name
-    let api = cx.api.clone();
-    let addons = Task::perform(
-        async move { api.addons_state(Some(false)).await },
-        Message::Addons,
-    );
+    let addons = cx.load_addons(false);
     let api = cx.api.clone();
     let checks = Task::perform(async move { api.diagnostics().await.ok() }, |d| {
         m(Msg::Checked(d))
@@ -114,7 +108,6 @@ pub fn open(_st: &mut State, cx: &mut Cx) -> Task<Message> {
 
 pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
     match msg {
-        Msg::Checked(_) if st.hold => Task::none(),
         Msg::Checked(d) => {
             let browser = d
                 .as_ref()
@@ -328,19 +321,13 @@ pub fn subscription(_st: &State, _cx: &Cx) -> Subscription<Message> {
 }
 
 /// The reference scenes: `system-end` scrolled to its end; `system-restart`
-/// the dialog; `system-loading` before the checks answer (the demo cannot
-/// hold a page's command, so the scene drops the answer).
+/// the dialog; `system-loading` before the checks answer (`diagnostics`
+/// hangs in the demo).
 pub fn scene(st: &mut State, _cx: &mut Cx, scene: &str) -> Task<Message> {
     match scene {
         "system-end" => crate::demo::scroll_end(),
         "system-restart" => {
             st.confirm_restart = true;
-            Task::none()
-        }
-        "system-loading" => {
-            st.d = None;
-            st.browser_name.clear();
-            st.hold = true;
             Task::none()
         }
         _ => Task::none(),
@@ -362,7 +349,11 @@ pub fn demo(_d: &crate::demo::Demo, cmd: &str, _args: &Value) -> Option<Result<V
     }
 }
 
-pub fn demo_scene(_d: &mut crate::demo::Demo, _scene: &str) {}
+pub fn demo_scene(d: &mut crate::demo::Demo, scene: &str) {
+    if scene == "system-loading" {
+        d.hang("diagnostics");
+    }
+}
 
 #[cfg(test)]
 mod tests {

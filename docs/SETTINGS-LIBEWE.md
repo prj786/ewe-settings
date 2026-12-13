@@ -611,6 +611,29 @@ The phase-0 set (394 PNGs + `shots.log`) is in the session scratch folder
 
 ## Measured
 
+**Phase 3, 2026-12-13** — `scripts/measure.sh`, headless cage 1280×720, Ewe Dark, fixture home
+(every system tool refused: the shell counts as down in both), `PERF_PAGES=all` (every one of
+the 19 pages handed to the running window with `--page`, 2 s apart), 1 warm-up + 5 runs each,
+back to back on an otherwise idle box: the release build of `int/settings-phase2` @ `c8f7552`
+(all 19 pages; fat LTO, opt-level "s", tiny-skia at 3, stripped) against the installed
+`/usr/bin/ewe-settings` 0.27.1-beta.
+
+| | 0.27.1 (Tauri + WebKitGTK) | ewe-settings-next (libewe, tiny-skia) |
+|---|---|---|
+| first frame | 455 ms (390–487) | **132 ms** (116–132) |
+| painted (settled look) | 2036 ms | 1646 ms |
+| PSS at +5 s | 312.1 MB (ewe-settings 123.2 + WebKitWebProcess 170.1 + WebKitNetworkProcess 19.2) | **23.4 MB** (one process) |
+| RSS at +5 s | 494.1 MB | 30.1 MB |
+| PSS after all 19 pages | 347.2 MB (344.5–354.8) | **26.7 MB** (26.0–26.8) |
+| RSS after all 19 pages | 530.0 MB | 33.4 MB |
+| processes | 3 | 1 |
+| binary | 8.1 MB + webkit2gtk-4.1 + gtk3 | 18.6 MB stripped (no WebKit; the ICU data for dates, times and numbers compiled in) |
+
+"Painted" is still bound by the shell probe in this fixture (the "The shell isn't running" alert
+waits for the second miss, 1.5 s after the first — App.svelte's retry, kept), so the libewe
+window settles ~1.5 s after its first frame for that reason alone. Visiting every page costs the
+libewe window 3.3 MB of PSS (WebKit: 35 MB).
+
 **Phase 1, 2026-12-13** — `scripts/measure.sh`, headless cage 1280×720, Ewe Dark, fixture home
 (every system tool refused, so the shell counts as down in both), `PERF_PAGES=all`, 1 warm-up + 5
 runs each, back to back, the release build of `feat/settings-libewe` @ `28f2771` (fat LTO,
@@ -672,9 +695,25 @@ slices:
 - **Focus rings** show at once on programmatic focus — the control Find reveals, a dialog's first
   button, a field 0.27.1 autofocused (the pick lists' search, the Wi-Fi password): WebKit's
   `:focus-visible` waits for a key (and the reference window never had focus).
-- **Selects** are libewe's (iced's pick list): the open list has no check on the chosen item and
-  cannot be opened by a scene (`defaults-select` shows it closed); Window rules' two lists are
-  the page-held menu with the check (`parts::menu_select`, short lists only).
+- **Selects** are libewe's (iced's pick list; a row's in the trail's 12/16 as 0.27.1's
+  `font: inherit`): the open list has no check on the chosen item and cannot be opened by a scene
+  (`defaults-select` shows it closed); Window rules' two lists are the page-held menu with the
+  check (`parts::menu_select`, short lists only) — libewe's menu lines up with the trigger's left
+  edge (0.27.1's stood 8 px out), draws the check in `accent-text` and no highlight on the chosen
+  row; the Catppuccin flavour select (libewe's, a form field) is ~8 px narrower.
+- **libewe's switch** draws the knob's ✓/✕ with more contrast than 0.27.1 (every switch); the
+  dimmed track is flat.
+- **libewe's slider** lets the thumb travel the whole track (0.27.1 kept it half a thumb in), so
+  a value near an end sits 2–6 px off; its readout column has a fixed width (0.27.1's track
+  shortened for a wider readout: Repeat delay ~6 px).
+- **libewe's segmented control**, disabled, drops the selected segment's outline (0.27.1 kept it
+  dimmed: Layout's Bar and dock with the bar off, Animations' Speed with animations off).
+- **Pictures** are drawn square by tiny-skia (it ignores an image's corner radius): the wallpaper
+  tiles' corners look ~2 px (the frame's), not `primary` (the avatars are cut round in their own
+  pixels, `parts::face_source`).
+- Small libewe looks: the custom accent swatch sits ~8 px further right; the scheme card's ⋯ menu
+  is ~3 px shorter; the plain toast has no divider before its × and is ~4 px narrower; a long URL
+  breaks at "/" (WebKit moved it whole to the next line).
 - **Dialogs**: the countdown's number is in the body font, not Geist Mono tabular; Revert/Cancel
   are the bordered secondary button drawn as the dialog's action.
 - libewe's field says "Optional" where 0.27.1 said "optional"; segmented items and switches are
@@ -797,6 +836,11 @@ copy, and most are Komble's asks too:
 16. A **menu trigger** that shows on row hover (the scheme card's ⋯).
 17. **Focus**: programmatic focus without a ring until a key is pressed; a smooth `scroll_to`.
 18. **sheet**: an id on its body's scrollable (scenes scroll it: `network::scroll::within`).
+19. **switch**: the knob's mark as quiet as 0.27.1's; **slider**: the thumb kept half a thumb
+    inside the track, the readout column as wide as its text; **segmented**: a disabled
+    control keeps its selected segment (dimmed); **image**: a corner radius tiny-skia honours
+    (the wallpaper tiles); **menu**: the chosen row highlighted, the check in `text-primary`, a
+    select's menu standing out by its items' padding; **toast**: the divider before ×.
 
 ## Slice notes (phase 2; phase 3's resolutions marked)
 
@@ -945,3 +989,14 @@ window, the busy guards, input overrides unreadable = no writes), `Troubleshooti
   form; unit-tested); NETWORK / BLUETOOTH search rows; `app/tests/net.rs` (22 flows: every
   back-end call and its arguments, secrets in exactly one call); all 37 network/bluetooth scenes
   shot in both themes beside 0.27.1.
+- 2026-12-13: **phase 3 (integration)** on `int/settings-phase2` (from `c1a7473`): one copy of
+  every shared part (`b7e4006`: the slices' kits gone, the parts catalogue above); the read-only
+  review's findings fixed with a regression test each (`b7e4006` #1/#12c, `def4bcb` #2–#8 and
+  #12b, `d40c7b7` #9–#12a); the demo's plumbing (a scene's answers and the page's before the
+  built-ins, `Demo::hang`, SHORTCUTS.md, one `desktop_apps`, one plugins read); `displays-off`'s
+  value over the header = tiny-skia's cached-text clip (`7206142`); the window across its 19
+  pages (`1563829`); all 197 scenes shot in both themes beside 0.27.1 and looked at (four
+  read-only reviewers over every pair; every changed scene compared by hand), fixes from it (`92b584b`,
+  `c8f7552`): 106 match, 78 known (documented), 9 text width, 4 minor; measured (first frame
+  132 vs 455 ms, PSS 23 vs 312 MB, after all pages 27 vs 347 MB); 675 parity cases
+  byte-identical; the switch checklist (Phase 4). **Next**: the owner's go for Phase 4.

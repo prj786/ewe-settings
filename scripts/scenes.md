@@ -151,7 +151,7 @@ changes.
 | `time-formats` | Time and place | Time and place: the Formats sheet (regions written their own way) |
 | `time-formats-search` | Time and place | The Formats sheet searched for "ger" |
 | `language` | Language | Language: English (United States), spelling in en_US (chosen from the display language) |
-| `language-ka` | Language | Language on a Georgian desktop: Firefox/LibreOffice packs, dictionaries missing (Open Komble / Download), "Not in ewe Browser yet" |
+| `language-ka` | Language | Language on a Georgian desktop: Firefox/LibreOffice packs, dictionaries missing (Open Komble / Download) |
 | `language-ka-top` | Language | The same, at the top (Display language, Also for your apps) |
 | `language-sheet` | Language | Language: the Display language sheet (Needs setup marks) |
 | `language-add` | Language | Language: the Add a spelling language sheet |

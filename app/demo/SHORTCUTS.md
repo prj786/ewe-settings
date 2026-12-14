@@ -20,7 +20,7 @@ while that plugin is on. Your own launch keys live in ewe.conf
 | `Super` + `D` | **Launcher**: fuzzy app and file search (press again to close) | Quickshell |
 | `Super` + `Return` / `Ctrl` + `Alt` + `T` | Terminal | `kitty` |
 | `Super` + `E` | File manager | `nemo` |
-| `Super` + `B` | Web browser: brings the open one forward (out of a minimized stash too), else starts the default browser (ewe Settings → Default apps), else ewe Browser | default browser |
+| `Super` + `B` | Web browser: brings the open one forward (out of a minimized stash too), else starts the default browser (ewe Settings → Default apps), else ewe Web | default browser |
 | `Super` + `C` | Calendar: GNOME Calendar when installed, else this month as a notification | `calendar.sh` |
 | `Super` + `,` | **ewe Settings** | `ewe-settings` |
 | `Super` + `N` | Quick settings | Quickshell |
@@ -88,8 +88,8 @@ across all displays instead: switching one switches every display
 | 3-finger swipe left / right | Switch workspaces |
 | 3-finger swipe up | Overview |
 | 3-finger swipe down | A new empty workspace on this display (never piles up empty ones) |
-| 4-finger swipe left / right | In ewe Browser: its next / previous workspace (nothing elsewhere) |
-| 2-finger swipe right / left | In ewe Browser: back / forward (the browser's own gesture; with natural scrolling, the default — the other way round without it) |
+| 4-finger swipe left / right | In ewe Web: its next / previous workspace (nothing elsewhere) |
+| 2-finger swipe right / left | In ewe Web: back / forward (the browser's own gesture; with natural scrolling, the default — the other way round without it) |
 
 ## Session
 

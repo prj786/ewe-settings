@@ -130,38 +130,21 @@ fn m(msg: Msg) -> Message {
     Message::Page(PageMsg::Language(msg))
 }
 
-/// Chromium's spelling languages (Electron 44's
-/// `availableSpellCheckerLanguages`): ewe Browser checks a chosen language
-/// only when it is one of these.
-const BROWSER: &[&str] = &[
-    "af", "bg", "ca", "cs", "cy", "da", "de", "el", "en", "en-AU", "en-CA", "en-GB", "en-US", "es",
-    "es-419", "es-AR", "es-ES", "es-MX", "es-US", "et", "fa", "fo", "fr", "he", "hi", "hr", "hu",
-    "hy", "id", "it", "ko", "lt", "lv", "nb", "nl", "pl", "pt", "pt-BR", "pt-PT", "ro", "ru", "sh",
-    "sk", "sl", "sq", "sr", "sv", "ta", "tg", "tr", "uk", "vi",
-];
-
-/// `inBrowser(code)`: "en_US" → en-US is there; "ka_GE" → no.
-pub fn in_browser(code: &str) -> bool {
-    let tag = code.split('-').next().unwrap_or("").replacen('_', "-", 1);
-    let lang = tag.split('-').next().unwrap_or("");
-    BROWSER.contains(&tag.as_str()) || BROWSER.contains(&lang)
-}
-
-/// `rowSub(d)`: why a chosen language is not ready, and whether ewe Browser
-/// checks it.
+/// `rowSub(d)`: why a chosen language is not ready. (Until 0.29.2 it also said
+/// "Not in ewe Browser yet" for a language Chromium had no dictionary of: the
+/// Electron ewe Browser checked with Chromium's own. ewe Web, the browser since
+/// ewe 0.54 and the only one since 0.57.1, checks with the system's hunspell
+/// dictionaries, so the dictionary on this computer is all that counts.)
 pub fn row_sub(d: &Dict) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    if d.state == "missing" {
-        parts.push(match d.source.as_str() {
-            "repo" => "Dictionary not on this computer",
-            "aur" => "Its dictionary is in Komble",
-            _ => "No dictionary for it yet",
-        });
+    if d.state != "missing" {
+        return String::new();
     }
-    if !in_browser(&d.code) {
-        parts.push("Not in ewe Browser yet");
+    match d.source.as_str() {
+        "repo" => "Dictionary not on this computer",
+        "aur" => "Its dictionary is in Komble",
+        _ => "No dictionary for it yet",
     }
-    parts.join(" · ")
+    .into()
 }
 
 fn str_of<'v>(v: &'v Value, k: &str) -> &'v str {
@@ -877,12 +860,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ewe_browser_checks_chromium_s_languages() {
-        assert!(in_browser("en_US"));
-        assert!(in_browser("de_DE"));
-        assert!(in_browser("pt_BR"));
-        assert!(!in_browser("ka_GE"));
-        assert!(!in_browser("ja_JP"));
+    fn a_row_says_only_what_its_dictionary_lacks() {
         let d = |code: &str, state: &str, source: &str| Dict {
             code: code.into(),
             state: state.into(),
@@ -891,7 +869,7 @@ mod tests {
         };
         assert_eq!(
             row_sub(&d("ka_GE", "missing", "aur")),
-            "Its dictionary is in Komble · Not in ewe Browser yet"
+            "Its dictionary is in Komble"
         );
         assert_eq!(
             row_sub(&d("de_DE", "missing", "repo")),
@@ -899,8 +877,11 @@ mod tests {
         );
         assert_eq!(
             row_sub(&d("xx_YY", "missing", "")),
-            "No dictionary for it yet · Not in ewe Browser yet"
+            "No dictionary for it yet"
         );
         assert_eq!(row_sub(&d("en_US", "installed", "repo")), "");
+        // ewe Web checks with the system's dictionaries: Georgian with its
+        // dictionary installed is ready (Chromium had none of it)
+        assert_eq!(row_sub(&d("ka_GE", "installed", "aur")), "");
     }
 }

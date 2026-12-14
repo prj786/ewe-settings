@@ -10,9 +10,14 @@ members = ["crates/settings-core", "app"]
 # the patched crate in third_party/iced_tiny_skia, and every app on libewe
 # patches it the same way until iced ships the fixes. The rev is the one
 # app/Cargo.toml pins for libewe (Files, Sync and Komble do the same); without
-# it toasts and menus darken frame by frame.
+# it toasts and menus darken frame by frame. clipboard_wayland (same rev): iced's
+# text clipboard served by libewe's transfer worker, so the app has ONE
+# wl_data_device — Hyprland gives drags and the selection to a client's first
+# one only (libewe third_party/clipboard_wayland/README.ewe.md). Required:
+# libewe calls its set_backend, so without the line the app does not build.
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "0fa4886d8cf258ae1b685c9a046bfd515d5e91ac" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "ddb04cb4fd30043422001a48ac46e2c2338c9cb1" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "ddb04cb4fd30043422001a48ac46e2c2338c9cb1" }
 
 [profile.release]
 codegen-units = 1

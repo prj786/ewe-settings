@@ -64,9 +64,10 @@ has opens Komble's search (`komble --search=hunspell-ka`) instead.
   of hunspell names, written through `ewe-conf set`; unset = the display
   language's dictionary when installed + `en_US`) and `check_spelling` (bool,
   default true). They sync, so a name with no dictionary here shows "not on
-  this computer" with Download / Open Komble. ewe Browser reads both and
-  follows changes; it checks with Chromium's own dictionaries, so the page
-  marks a language Chromium lacks (Georgian…) as "Not in ewe Browser yet".
+  this computer" with Download / Open Komble. Their reader was the Electron
+  ewe Browser (retired in ewe 0.57.1); ewe Web checks with every hunspell
+  dictionary on the computer and does not follow these two keys yet, so the
+  page no longer marks languages "Not in ewe Browser yet" (0.29.2).
 - Formats = LC_TIME, LC_NUMERIC, LC_MONETARY, LC_MEASUREMENT, LC_PAPER from
   one region, separate from LANG; "Same as the display language" clears them.
   Apps read them at start: the page says "Applies after you sign out".

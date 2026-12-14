@@ -1041,7 +1041,9 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         }
     };
     g = g
-        .row(toggle_row("Game mode", sub, on, busy, move |_| m(Msg::Game(!on))))
+        .row(toggle_row("Game mode", sub, on, busy, move |_| {
+            m(Msg::Game(!on))
+        }))
         .row(
             select_row("Game mode level", levels, &level, false, |v| {
                 m(Msg::GameLevel(v))
@@ -1057,7 +1059,7 @@ fn gaming<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         ))
         .row(toggle_row(
             "Close background apps",
-            "Ultra closes ewe Sync and ewe Browser's background process, and opens them again afterwards",
+            "Ultra closes ewe Sync's background service and opens it again afterwards",
             game_flag(st, cx, game, "close_apps", "gameCloseApps"),
             picked != "ultra",
             |_| m(Msg::GameCloseApps),
@@ -1246,7 +1248,7 @@ pub fn demo(d: &crate::demo::Demo, cmd: &str, a: &Value) -> Option<Result<Value,
                     { "id": "effects", "ok": true, "note": "No animations, blur or shadows, and a fullscreen game goes straight to the display" },
                     { "id": "boost", "ok": true, "note": "GameMode on: CPU boost, split-lock mitigation off" },
                     { "id": "power", "ok": true, "note": "Power profile: Performance (was Balanced)" },
-                    { "id": "apps", "ok": true, "note": "Closed until game mode ends: ewe Sync, ewe Browser" },
+                    { "id": "apps", "ok": true, "note": "Closed until game mode ends: ewe Sync" },
                     { "id": "shell", "ok": true, "note": "Desktop widgets hidden, video wallpaper still" }
                 ])
             } else {

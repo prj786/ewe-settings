@@ -369,6 +369,24 @@ pub async fn set_cursor(
     Ok(())
 }
 
+/// The pointer's click effect (`desktop.cursor.click_effect`, ewe 0.60): the
+/// shell plays it and watches the prefs, so saving them is all there is to do
+/// — no colorscheme.sh, the cursor itself stays as it is.
+pub async fn set_cursor_click(
+    api: &Api,
+    st: &mut Stores,
+    fx: &mut Effects,
+    on: bool,
+) -> Result<(), String> {
+    set_prefs(api, st, json!({ "cursorClick": on })).await?;
+    fx.applied(if on {
+        "Click effect on"
+    } else {
+        "Click effect off"
+    });
+    Ok(())
+}
+
 /// `setColorScheme(mode)`.
 pub async fn set_color_scheme(
     api: &Api,

@@ -561,6 +561,22 @@ fn the_cursor_goes_through_set_cursor() {
     assert_eq!(a.cx.stores.prefs["cursorColor"], json!("black"));
 }
 
+#[test]
+fn the_click_effect_saves_the_prefs_and_nothing_else() {
+    let (tap, core, mut run, mut a) = window(Demo::new(true), None, None);
+    go(&mut a, &core, &mut run, PageId::Input);
+    tap.take();
+    run.send(&mut a, &core, inp(input::Msg::CursorClick(false)));
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(names(&tap), ["write_prefs"], "no colorscheme.sh");
+    assert_eq!(
+        tap.of("write_prefs")[0],
+        json!({ "patch": { "cursorClick": false } })
+    );
+    assert_eq!(a.cx.stores.prefs["cursorClick"], json!(false));
+    assert_eq!(a.cx.said.as_deref(), Some("Click effect off"));
+}
+
 // ---------------------------------------------------------------------------
 // Typing in other languages
 // ---------------------------------------------------------------------------

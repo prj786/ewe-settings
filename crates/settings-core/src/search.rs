@@ -87,7 +87,7 @@ const APPEARANCE: &[Row] = &[
         "appearance",
         "Glass",
         "Glass",
-        "transparency transparent blur see-through bar dock",
+        "transparency transparent blur see-through bar dock panels",
     ),
     r(
         "appearance",
@@ -475,6 +475,12 @@ const INPUT: &[Row] = &[
         "Cursor color",
         "Cursor",
         "pointer mouse arrow colour white black",
+    ),
+    r(
+        "input",
+        "Click effect",
+        "Cursor",
+        "pointer mouse animation press shrink",
     ),
     r(
         "input",

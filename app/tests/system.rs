@@ -563,7 +563,7 @@ fn the_user_page_shows_the_account_read_only() {
         "Oct 10, 1:00 PM",
         "Not added",
         "Not connected",
-        "Open ewe Sync",
+        "Open Sync",
     ] {
         assert!(ui.has_text(words), "{words}");
     }
@@ -580,7 +580,7 @@ fn signed_out_and_in_conflict_the_way_out_is_ewe_sync() {
     assert_eq!(tap.names(), ["open_sync_app"]);
     let (_tap, core, _run, a) = on("user-conflict", PageId::User);
     let mut ui = test::app(&a, &core);
-    assert!(ui.has_text("Resolve in ewe Sync"));
+    assert!(ui.has_text("Resolve in Sync"));
     let (_tap, core, _run, a) = on("user-google", PageId::User);
     let mut ui = test::app(&a, &core);
     for words in [

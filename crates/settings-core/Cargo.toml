@@ -1,7 +1,7 @@
 [package]
 name = "settings-core"
-version = "0.29.3-beta"
-description = "ewe Settings' back end and the page's pure logic, with no UI toolkit in it"
+version = "0.30.0-beta"
+description = "Settings' back end and the page's pure logic, with no UI toolkit in it"
 authors = ["scubba"]
 license = "MIT"
 edition = "2021"

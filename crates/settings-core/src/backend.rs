@@ -1044,7 +1044,7 @@ pub async fn set_locale(locale: String) -> Result<(), String> {
 }
 
 // ── On-demand installs (the wave contract) ──────────────────────────────────
-// ONE pattern for everything ewe Settings installs when asked (spelling
+// ONE pattern for everything Settings installs when asked (spelling
 // dictionaries, apps' language packs, input methods): official-repo packages
 // only, names held to an allow-list of families, `pkexec pacman -S --needed
 // --noconfirm` — one polkit prompt — and JSON back. Never in common.list:
@@ -1096,7 +1096,7 @@ pub async fn install_packages(names: Vec<String>) -> Result<Value, String> {
     let mut want: Vec<String> = Vec::new();
     for n in names.iter().map(|n| n.trim()) {
         if !install_name_ok(n) {
-            return Err(format!("not something ewe Settings installs: {n}"));
+            return Err(format!("not something Settings installs: {n}"));
         }
         if !want.iter().any(|w| w == n) {
             want.push(n.to_string());

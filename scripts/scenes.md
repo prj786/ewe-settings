@@ -1,6 +1,6 @@
-# ewe Settings — the parity scenes
+# Settings — the parity scenes
 
-The reference shots of ewe Settings 0.27.1 (the Tauri + Svelte app) and the parity checklist for
+The reference shots of Settings 0.27.1 (the Tauri + Svelte app) and the parity checklist for
 the libewe port (`docs/SETTINGS-LIBEWE.md`). Every scene below is one state of the window. The
 reference is `scripts/mock-shots.sh <dir>` (dev-mock.html in WebKitGTK, headless), which writes
 `<dir>/<scene>-dark.png` and `<dir>/<scene>-light.png` (Ewe Dark, Ewe Light). The libewe app
@@ -158,7 +158,7 @@ changes.
 | `user` | User | User: you (initial avatar), the Nextcloud account with storage, Google not connected |
 | `user-end` | User | User scrolled to its end: Settings sync, Google |
 | `user-picture` | User | User with a picture (~/.face, Rounded) and the account's own picture (Use account picture) |
-| `user-conflict` | User | User: the sync conflict (Resolve in ewe Sync), Settings sync at the top |
+| `user-conflict` | User | User: the sync conflict (Resolve in Sync), Settings sync at the top |
 | `user-signedout` | User | User: not signed in to Nextcloud (Sign in…), sync off |
 | `user-shelldown` | User | User while the shell is down: the account can't be read |
 | `user-loading` | User | User before the shell answers ("Reading…") |

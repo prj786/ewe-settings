@@ -1,4 +1,4 @@
-//! When ewe Settings panics, say why in the journal before it is gone.
+//! When Settings panics, say why in the journal before it is gone.
 //!
 //! The release build aborts on a panic (panic = "abort"), and a desktop
 //! app's stderr goes nowhere: all the owner sees is a window that vanished.

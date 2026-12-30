@@ -1,4 +1,4 @@
-//! ewe Settings on libewe (`docs/SETTINGS-LIBEWE.md`). The back end and the
+//! Settings on libewe (`docs/SETTINGS-LIBEWE.md`). The back end and the
 //! page's pure logic are `settings-core`; this crate is the window.
 //!
 //! - [`app`]: the [`Settings`] app — its [`Message`] tree, `update`, the

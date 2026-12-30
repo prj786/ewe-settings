@@ -1,4 +1,4 @@
-//! The hypr parity harness: the old page's JavaScript (ewe Settings 0.27.1,
+//! The hypr parity harness: the old page's JavaScript (Settings 0.27.1,
 //! `src/lib/{hypr,overrides,animations,search,pages}.js`) and the Rust port
 //! answer the same cases, and the answers must be the same bytes.
 //!

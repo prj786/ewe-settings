@@ -1,4 +1,4 @@
-//! ewe Settings (App.svelte): the rail and the page on screen, the keys,
+//! Settings (App.svelte): the rail and the page on screen, the keys,
 //! Find a setting, the shell probe, the plugins, the live look, the toasts
 //! and the error banner; `--page` (also from a second launch) and the
 //! `--shot=` scenes.
@@ -73,7 +73,7 @@ pub enum Message {
     Nothing,
 }
 
-/// ewe Settings.
+/// Settings.
 pub struct Settings {
     pub cx: Cx,
     pub pages: Pages,
@@ -320,7 +320,7 @@ impl App for Settings {
     /// bus name and the journal tag. The title (`NAME`) is what Hyprland
     /// floats the window by (`hyprland.lua`: `^ewe [Ss]ettings$`).
     const ID: &'static str = "ewe-settings";
-    const NAME: &'static str = "ewe Settings";
+    const NAME: &'static str = "Settings";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
     fn settings() -> AppSettings {

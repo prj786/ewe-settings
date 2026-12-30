@@ -1,5 +1,5 @@
 // The parity harness' JavaScript side: runs the OLD page's logic (src/lib/*.js
-// of ewe Settings 0.27.1) on the cases tests/hypr_parity.rs sends on stdin and
+// of Settings 0.27.1) on the cases tests/hypr_parity.rs sends on stdin and
 // prints what it answered, one JSON object, on stdout.
 //
 //   node run.mjs <src/lib> < cases.json > results.json

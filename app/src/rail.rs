@@ -12,7 +12,7 @@ use ewe::iced::{Pixels, widget::Id};
 use ewe::prelude::*;
 use ewe::theme::{Button as BtnClass, Text as TextClass};
 use ewe::typography::apply;
-use ewe::widget::shell::mark;
+use ewe::widget::app_icon;
 use ewe::widget::{ellipsis, search_field, tooltip};
 use settings_core::pages::GROUPS;
 
@@ -83,17 +83,17 @@ pub fn view<'a>(app: &'a Settings, compact: bool, height: f32) -> Element<'a, Me
         col = col.height(Length::Fill);
     }
 
-    // the brand: the bold sheep (its strokes hold at 24px) and the name
+    // the app's icon and its name
     let brand: Element<'a, Message> = if compact {
-        container(mark(s.icon_xl, true, TextClass::Primary))
+        container(app_icon("ewe-settings").px(s.icon_xl))
             .center_x(Length::Fill)
             .center_y(brand_h)
             .into()
     } else {
         container(
             row![
-                mark(s.icon_xl, true, TextClass::Primary),
-                apply(text("ewe Settings"), Type::H4)
+                app_icon("ewe-settings").px(s.icon_xl),
+                apply(text("Settings"), Type::H4)
                     .class(TextClass::Primary)
                     .wrapping(text::Wrapping::None)
             ]

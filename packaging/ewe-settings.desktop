@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=ewe Settings
+Name=Settings
 GenericName=Settings
 Comment=Appearance, displays, input, power and startup
 Exec=ewe-settings
 Icon=ewe-settings
 Terminal=false
 Categories=Settings;DesktopSettings;
-Keywords=settings;preferences;appearance;display;wallpaper;network;wifi;bluetooth;keyboard;mouse;power;
+Keywords=settings;preferences;appearance;display;wallpaper;network;wifi;bluetooth;keyboard;mouse;power;ewe;
 StartupWMClass=ewe-settings

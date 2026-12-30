@@ -1,8 +1,8 @@
 //! User (UserPane.svelte): who you are on this computer — your picture (in
 //! the shape you pick), your name (click it to change it), how long you have
 //! been signed in — and the accounts it is signed in to, read only: the
-//! Nextcloud account and Settings sync (ewe Sync owns every verb that
-//! changes them: RFC-005/006), and Google (optional, also connected in ewe
+//! Nextcloud account and Settings sync (Sync owns every verb that
+//! changes them: RFC-005/006), and Google (optional, also connected in
 //! Sync). This window never touches a token; the statuses are the shell's
 //! (`qs ipc call cloud status`, `google status`).
 //!
@@ -36,7 +36,7 @@ use crate::parts::{Shape, face, face_source, group, kv, letter, meter, page, row
 pub struct State {
     /// `user_info`: `{ user, host, realName, uptime, hasFace }`.
     pub info: Option<Value>,
-    /// ewe Sync is installed ("Open ewe Sync", "Sign in…").
+    /// Sync is installed ("Open Sync", "Sign in…").
     pub sync_app: bool,
     /// `qs ipc call cloud status` (None: no answer yet).
     pub cloud: Option<Value>,
@@ -167,7 +167,7 @@ pub fn sync_sub(c: &Value) -> String {
     } else if !err.is_empty() {
         err.into()
     } else if !yes(c, "lastSync") {
-        "Nothing is uploaded until you back up this computer in ewe Sync.".into()
+        "Nothing is uploaded until you back up this computer in Sync.".into()
     } else if yes(c, "inSync") {
         "Up to date".into()
     } else {
@@ -701,15 +701,16 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let no_shell = st.cloud.is_none() && !cx.shell_up;
     let mut account = group("Nextcloud account");
     let mut sync =
-        group("Settings sync").desc("Backups, restoring and your other computers are in ewe Sync.");
+        group("Settings sync").desc("Backups, restoring and your other computers are in Sync.");
     match &st.cloud {
         None if no_shell => {
             account = account.row(
                 row_of("Nextcloud account").sub("Can't be read while the shell isn't running."),
             );
-            sync = sync.row(row_of("Sync status").sub(
-                "Unknown while the shell isn't running. ewe Sync still backs up and restores.",
-            ));
+            sync =
+                sync.row(row_of("Sync status").sub(
+                    "Unknown while the shell isn't running. Sync still backs up and restores.",
+                ));
         }
         None => {
             account = account.row(row_of("Nextcloud account").sub("Reading…"));
@@ -835,7 +836,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             let mut status = row_of("Sync status").sub(sync_sub(c));
             if yes(c, "syncConflict") && st.sync_app {
                 status = status.trail(
-                    button("Resolve in ewe Sync")
+                    button("Resolve in Sync")
                         .primary()
                         .size(ControlSize::Sm)
                         .on_press(m(Msg::OpenSync)),
@@ -883,7 +884,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         None => "Not added",
     };
     let mut google = group("Google")
-        .desc("Optional, for Gmail and a Drive folder. You connect it in ewe Sync, with your own Google client file.")
+        .desc("Optional, for Gmail and a Drive folder. You connect it in Sync, with your own Google client file.")
         .row(kv("Your Google client file", client).setting("Google"));
     match &st.google {
         None if !cx.shell_up => {
@@ -908,7 +909,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
                 styled(Type::Caption, email).class(TextClass::Muted).into(),
             ));
             let mail = match str_of(g, "mailState") {
-                "scope" => "No mail permission. Reconnect in ewe Sync.".to_string(),
+                "scope" => "No mail permission. Reconnect in Sync.".to_string(),
                 "ok" => format!(
                     "{} unread",
                     settings_core::js::num(number(g.get("mailUnread")))
@@ -924,7 +925,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
 
     let action = st
         .sync_app
-        .then(|| Element::from(button("Open ewe Sync").on_press(m(Msg::OpenSync))));
+        .then(|| Element::from(button("Open Sync").on_press(m(Msg::OpenSync))));
     page(
         cx,
         "User",
@@ -979,7 +980,7 @@ pub fn scene(st: &mut State, cx: &mut Cx, scene: &str) -> Task<Message> {
 }
 
 /// dev-mock.html's answers: you, the account (`?sync=conflict`, signed
-/// out, with a picture), Google (off, or connected), ewe Sync.
+/// out, with a picture), Google (off, or connected), Sync.
 pub fn demo(d: &crate::demo::Demo, cmd: &str, args: &Value) -> Option<Result<Value, String>> {
     let has = |k: &str| d.extra.contains_key(k);
     Some(Ok(match cmd {
@@ -1101,7 +1102,7 @@ mod tests {
         assert_eq!(sync_sub(&json!({ "syncError": "boom" })), "boom");
         assert_eq!(
             sync_sub(&json!({})),
-            "Nothing is uploaded until you back up this computer in ewe Sync."
+            "Nothing is uploaded until you back up this computer in Sync."
         );
         assert_eq!(
             sync_sub(&json!({ "lastSync": "x", "inSync": true })),

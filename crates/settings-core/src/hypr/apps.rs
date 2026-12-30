@@ -54,7 +54,7 @@ pub const APP_CATS: &[AppCat] = &[
             "video/x-ms-wmv",
         ],
     },
-    // 0.44: ewe Player plays music too, ewe Viewer opens PDFs and books, ewe Files opens archives
+    // 0.44: Player plays music too, Viewer opens PDFs and books, Files opens archives
     AppCat {
         key: "Music Player",
         mime: "audio/mpeg",

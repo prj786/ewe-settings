@@ -1,7 +1,7 @@
 # The hypr parity harness
 
 `tests/hypr_parity.rs` holds the Rust port of the page's logic to the old page's
-JavaScript (ewe Settings 0.27.1, `src/lib/*.js`): the same cases go to both, the
+JavaScript (Settings 0.27.1, `src/lib/*.js`): the same cases go to both, the
 answers must be the same bytes.
 
 - `run.mjs` runs the JavaScript under node: it copies `hypr.js`, `overrides.js`,

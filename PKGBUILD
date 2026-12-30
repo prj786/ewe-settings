@@ -11,10 +11,10 @@ pkgname=ewe-settings
 # extracts to <repo>-<tag without the leading v>, so the source URL and
 # the directory below follow _tag, never pkgver. The release workflow
 # rewrites both.
-_tag=v0.29.3-beta
-pkgver=0.29.3beta
+_tag=v0.30.0-beta
+pkgver=0.30.0beta
 pkgrel=1
-pkgdesc="ewe Settings, the settings app for the ewe desktop"
+pkgdesc="Settings, the settings app for the ewe desktop"
 arch=('x86_64' 'aarch64')
 url="https://github.com/prj786/ewe-settings"
 license=('MIT')

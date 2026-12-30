@@ -1,5 +1,5 @@
 //! Network and Bluetooth: what `Network.svelte`, `NetDetails.svelte` and
-//! `Bluetooth.svelte` (ewe Settings 0.27.1) computed from the back end's
+//! `Bluetooth.svelte` (Settings 0.27.1) computed from the back end's
 //! answers, in Rust — the answers' shapes, the words the pages put on them,
 //! and the connection-details form (`NetDetails.svelte`'s `load`, `changes`
 //! and `check`). No hypr.js part: the pages' own logic lived in the

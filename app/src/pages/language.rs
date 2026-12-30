@@ -132,7 +132,7 @@ fn m(msg: Msg) -> Message {
 
 /// `rowSub(d)`: why a chosen language is not ready. (Until 0.29.2 it also said
 /// "Not in ewe Browser yet" for a language Chromium had no dictionary of: the
-/// Electron ewe Browser checked with Chromium's own. ewe Web, the browser since
+/// Electron ewe Browser checked with Chromium's own. Web, the browser since
 /// ewe 0.54 and the only one since 0.57.1, checks with the system's hunspell
 /// dictionaries, so the dictionary on this computer is all that counts.)
 pub fn row_sub(d: &Dict) -> String {
@@ -880,7 +880,7 @@ mod tests {
             "No dictionary for it yet"
         );
         assert_eq!(row_sub(&d("en_US", "installed", "repo")), "");
-        // ewe Web checks with the system's dictionaries: Georgian with its
+        // Web checks with the system's dictionaries: Georgian with its
         // dictionary installed is ready (Chromium had none of it)
         assert_eq!(row_sub(&d("ka_GE", "installed", "aur")), "");
     }

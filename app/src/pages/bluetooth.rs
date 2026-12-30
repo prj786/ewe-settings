@@ -1,4 +1,4 @@
-//! Bluetooth (Bluetooth.svelte, ewe Settings 0.27.1): bluez through
+//! Bluetooth (Bluetooth.svelte, Settings 0.27.1): bluez through
 //! `ewe-bt` (settings-core). The pairing DIALOG is not here: it is the
 //! shell's (BtAgent + BtPairing), the one place bluez's "confirm 123456?" /
 //! "type the PIN" is answered — a pair started from this page pops it on the

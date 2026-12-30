@@ -1,4 +1,4 @@
-//! `src/lib/pages.js`: the sections of ewe Settings, in nav order, in the four
+//! `src/lib/pages.js`: the sections of Settings, in nav order, in the four
 //! groups of the side navigation. The label is the nav item AND the page's
 //! title; they never differ. `id` is the pane id the rest of the app (Ctrl+1…9,
 //! Find a setting, `--page <id>`, the shell's menus) uses — public API, kept

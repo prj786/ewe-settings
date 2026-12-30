@@ -1,4 +1,4 @@
-//! Network (Network.svelte, ewe Settings 0.27.1): Wi-Fi (the networks
+//! Network (Network.svelte, Settings 0.27.1): Wi-Fi (the networks
 //! nearby, a password typed right under the one being joined), the wired
 //! port, the active connections, the saved networks (each opens the
 //! connection-details sheet, [`details`]), the VPNs (with their inline

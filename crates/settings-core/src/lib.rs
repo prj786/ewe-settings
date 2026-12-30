@@ -1,4 +1,4 @@
-//! ewe Settings' back end and the page's pure logic, with no UI toolkit in it
+//! Settings' back end and the page's pure logic, with no UI toolkit in it
 //! (`docs/SETTINGS-LIBEWE.md`). Two builds stand on it until the switch: the
 //! Tauri app (`src-tauri`, thin `#[tauri::command]` wrappers) and the libewe
 //! app (`app/`).

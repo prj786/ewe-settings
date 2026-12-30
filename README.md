@@ -1,10 +1,10 @@
 # ewe-settings
 
-**ewe Settings**, the settings app for [ewe](https://github.com/prj786/ewe) —
+**Settings**, the settings app for [ewe](https://github.com/prj786/ewe) —
 an Arch-only Hyprland desktop. A native Rust app on
 [libewe](https://github.com/prj786/libewe) (ewe's toolkit on iced) since
 0.28.0-beta — before that Tauri v2 + Svelte 5 (the tag `tauri-final`). The display name is
-"ewe Settings"; the package, the binary, the desktop file and the window
+"Settings"; the package, the binary, the desktop file and the window
 class stay `ewe-settings`. Formerly `hypr-shell-settings`; the
 package `provides`/`replaces` the old name and ships a `hypr-settings`
 compatibility symlink.
@@ -65,7 +65,7 @@ has opens Komble's search (`komble --search=hunspell-ka`) instead.
   language's dictionary when installed + `en_US`) and `check_spelling` (bool,
   default true). They sync, so a name with no dictionary here shows "not on
   this computer" with Download / Open Komble. Their reader was the Electron
-  ewe Browser (retired in ewe 0.57.1); ewe Web checks with every hunspell
+  ewe Browser (retired in ewe 0.57.1); Web checks with every hunspell
   dictionary on the computer and does not follow these two keys yet, so the
   page no longer marks languages "Not in ewe Browser yet" (0.29.2).
 - Formats = LC_TIME, LC_NUMERIC, LC_MONETARY, LC_MEASUREMENT, LC_PAPER from
@@ -114,4 +114,4 @@ on in `[profile.release]`.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The app icon (`packaging/ewe-settings.svg`) is from Papirus (GPL-3.0).

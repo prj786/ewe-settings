@@ -32,7 +32,7 @@ fn the_window_opens_on_appearance_with_the_rail_and_its_four_groups() {
     assert_eq!(a.cx.page, PageId::Appearance);
     let mut ui = test::app(&a, &core);
     for words in [
-        "ewe Settings",
+        "Settings",
         "Look",
         "Desktop",
         "Devices",

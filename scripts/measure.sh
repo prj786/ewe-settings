@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# How fast a build of ewe Settings paints its window, and how much memory it
+# How fast a build of Settings paints its window, and how much memory it
 # holds once it has — and after every page has been opened. Works for any
 # binary that opens one window and takes `--page <id>` (the Tauri app,
 # /usr/bin/ewe-settings, or the libewe one): it only looks at the screen and
 # at /proc. Komble's scripts/measure.sh (komble-arch, tag tauri-final), with
-# ewe Settings' back end fenced off.
+# Settings' back end fenced off.
 #
 #   scripts/measure.sh <binary> <xdg-config-dir> [app args…]
 #
@@ -28,7 +28,7 @@
 #     pacman komble ewe-sync ewe-portal (no password prompt, no poke at the
 #     live shell or Hyprland, no NetworkManager/bluez/timedated/AccountsService
 #     call, no install);
-#   - ewe Settings finds the ewe tools in ~/.config/quickshell/../../bin (=
+#   - Settings finds the ewe tools in ~/.config/quickshell/../../bin (=
 #     the fixture's bin/) before /usr/bin, and runs ewe-theme, ewe-bt and
 #     ewe-ime through python3: the fixture's bin/ has Python stand-ins —
 #     ewe-theme passes `show` and `scheme list|show` (read-only) to the real
@@ -99,7 +99,7 @@ for t in pkexec sudo qs hyprctl systemctl nmcli bluetoothctl busctl hostnamectl 
   printf '#!/bin/sh\necho "%s: refused in a measurement run" >&2\nexit 1\n' "$t" > "$shims/$t"
   chmod +x "$shims/$t"
 done
-# the ewe tools ewe Settings looks up in ~/bin first (Python: some are run as
+# the ewe tools Settings looks up in ~/bin first (Python: some are run as
 # `python3 <tool>`); a verb not on the read-only list is refused
 for t in ewe-theme ewe-conf ewe-plugin ewe-bt ewe-ime ewe-game; do
   cat > "$home/bin/$t" <<PY

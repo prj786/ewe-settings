@@ -1,4 +1,4 @@
-# ewe Settings: the back end (crates/settings-core) and the libewe app (app/,
+# Settings: the back end (crates/settings-core) and the libewe app (app/,
 # the binary `ewe-settings`) — docs/SETTINGS-LIBEWE.md. The Tauri build and the
 # Svelte page went in 0.28.0-beta; their last commit is the tag `tauri-final`.
 [workspace]
@@ -16,8 +16,8 @@ members = ["crates/settings-core", "app"]
 # one only (libewe third_party/clipboard_wayland/README.ewe.md). Required:
 # libewe calls its set_backend, so without the line the app does not build.
 [patch.crates-io]
-iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "ddb04cb4fd30043422001a48ac46e2c2338c9cb1" }
-clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "ddb04cb4fd30043422001a48ac46e2c2338c9cb1" }
+iced_tiny_skia = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
+clipboard_wayland = { git = "https://github.com/prj786/libewe", rev = "1f6810595bdb61ada2ccb664eb1fdfd7395b5cf3" }
 
 [profile.release]
 codegen-units = 1
@@ -26,7 +26,7 @@ opt-level = "s"
 strip = true
 panic = "abort"
 
-# The software renderer's pixel pipelines are the one hot loop (ewe Files
+# The software renderer's pixel pipelines are the one hot loop (Files
 # measured a scrolling list at 21 ms a frame at opt-level "s" and 9 ms at 3).
 [profile.release.package.tiny-skia]
 opt-level = 3

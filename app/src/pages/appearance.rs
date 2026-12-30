@@ -728,9 +728,9 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let mut glass = group("Glass");
     if !solid_by.is_empty() {
         let words = if windows_solid {
-            "The bar, the dock and every window stay solid while it is. Turn it off in Accessibility to use Glass."
+            "The bar, the dock, panels and every window stay solid while it is. Turn it off in Accessibility to use Glass."
         } else {
-            "The bar and the dock stay solid while it is. Turn it off in Accessibility to use Glass."
+            "The bar, the dock and panels stay solid while it is. Turn it off in Accessibility to use Glass."
         };
         glass = glass.block(parts::row_pad(alert(
             Tone::Info,
@@ -740,7 +740,7 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     }
     glass = glass.row(toggle_row(
         "Glass",
-        "A see-through bar and dock, with the desktop blurred behind them",
+        "A see-through bar, dock and panels, with what is behind them blurred",
         glass_pct < 100.0,
         busy || !solid_by.is_empty(),
         |_| m(Msg::GlassToggle),

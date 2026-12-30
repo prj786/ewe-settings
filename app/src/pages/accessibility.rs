@@ -72,14 +72,14 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
         .first(true)
         .row(toggle_row(
             "Increase contrast",
-            "Stronger outlines and text, a thicker focus ring, and a solid bar and dock",
+            "Stronger outlines and text, a thicker focus ring, and a solid bar, dock and panels",
             on("increase_contrast"),
             busy,
             flip("increase_contrast"),
         ))
         .row(toggle_row(
             "Reduce transparency",
-            "The bar, the dock and the lock screen turn solid. App blur and window transparency turn off.",
+            "The bar, the dock, panels and the lock screen turn solid. App blur and window transparency turn off.",
             on("reduce_transparency"),
             busy,
             flip("reduce_transparency"),

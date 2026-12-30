@@ -170,6 +170,7 @@ pub enum Msg {
     // Cursor
     CursorSize(String),
     CursorColor(String),
+    CursorClick(bool),
     // Touchpad: a switch by its key
     Tp(&'static str),
     Ime(ime::Msg),
@@ -585,6 +586,11 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             cursor(cx, json!({ "cursorSize": js::num_json(n) }))
         }
         Msg::CursorColor(v) => cursor(cx, json!({ "cursorColor": v })),
+        Msg::CursorClick(on) => {
+            crate::job!(cx, |r| m(Msg::Cursor(Box::new(r))), |api, s, fx, out| {
+                overrides::set_cursor_click(api, s, fx, on).await?;
+            })
+        }
         Msg::Tp(key) => {
             let next = !on(st, key);
             apply_input(st, cx, Val::from_pairs([(key, Val::Bool(next))]), false)
@@ -938,6 +944,12 @@ fn cursor_group<'a>(cx: &'a Cx) -> Element<'a, Message> {
         Some(v) if v.truthy() => v.to_js_string(),
         _ => "auto".into(),
     };
+    // on until it is turned off (ewe-conf's default)
+    let click = cx
+        .stores
+        .prefs
+        .get("cursorClick")
+        .is_none_or(|v| Val::from_value(v).truthy());
     group("Cursor")
         .desc("Apps that were already open use the new cursor after they restart.")
         .row(
@@ -960,6 +972,13 @@ fn cursor_group<'a>(cx: &'a Cx) -> Element<'a, Message> {
             )
             .sub("Automatic is white with a dark scheme and black with a light one"),
         )
+        .row(toggle_row(
+            "Click effect",
+            "The pointer shrinks a little while you press a button. Not in games or with Reduce motion.",
+            click,
+            false,
+            |v| m(Msg::CursorClick(v)),
+        ))
         .view(cx)
 }
 

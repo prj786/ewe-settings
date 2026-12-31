@@ -552,6 +552,19 @@ fn the_cursor_goes_through_set_cursor() {
     assert_eq!(a.cx.said.as_deref(), Some("Cursor changed"));
     assert_eq!(a.cx.stores.prefs["cursorSize"], json!(36));
     tap.take();
+    run.send(
+        &mut a,
+        &core,
+        inp(input::Msg::CursorTheme("delta-sight".into())),
+    );
+    run.settle(&mut a, &core, SOON);
+    assert_eq!(names(&tap), ["write_prefs", "apply_colorscheme"]);
+    assert_eq!(
+        tap.of("write_prefs")[0],
+        json!({ "patch": { "cursorTheme": "delta-sight" } })
+    );
+    assert_eq!(a.cx.stores.prefs["cursorTheme"], json!("delta-sight"));
+    tap.take();
     run.send(&mut a, &core, inp(input::Msg::CursorColor("black".into())));
     run.settle(&mut a, &core, SOON);
     assert_eq!(

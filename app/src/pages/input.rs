@@ -40,7 +40,7 @@ pub mod ime;
 /// The per-device overrides ewe-conf keeps beside input.lua.
 const DEVICES: &str = "quickshell/input-devices.json";
 
-/// The sizes the Mocu cursor draws (ewe-conf refuses others); a size set
+/// The sizes every cursor theme draws (ewe-conf refuses others); a size set
 /// from the command line (60, 96) is listed too, so it still shows.
 const CURSOR_SIZES: [(f64, &str); 4] = [
     (24.0, "Default"),
@@ -168,6 +168,7 @@ pub enum Msg {
     Natural,
     LeftHanded,
     // Cursor
+    CursorTheme(String),
     CursorSize(String),
     CursorColor(String),
     CursorClick(bool),
@@ -581,6 +582,7 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
             let now = js::truthy_of(mouse_val(st, "left_handed").as_ref());
             set_mouse(st, cx, "left_handed", Val::Bool(!now))
         }
+        Msg::CursorTheme(v) => cursor(cx, json!({ "cursorTheme": v })),
         Msg::CursorSize(v) => {
             let n = Val::from(v).to_number();
             cursor(cx, json!({ "cursorSize": js::num_json(n) }))
@@ -940,10 +942,12 @@ fn mouse<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
 
 fn cursor_group<'a>(cx: &'a Cx) -> Element<'a, Message> {
     let (size, sizes) = cursor_sizes(&cx.stores.prefs);
-    let color = match cx.stores.prefs.get("cursorColor").map(Val::from_value) {
+    let said = |key: &str, unset: &str| match cx.stores.prefs.get(key).map(Val::from_value) {
         Some(v) if v.truthy() => v.to_js_string(),
-        _ => "auto".into(),
+        _ => unset.into(),
     };
+    let theme = said("cursorTheme", "mocu");
+    let color = said("cursorColor", "auto");
     // on until it is turned off (ewe-conf's default)
     let click = cx
         .stores
@@ -952,6 +956,20 @@ fn cursor_group<'a>(cx: &'a Cx) -> Element<'a, Message> {
         .is_none_or(|v| Val::from_value(v).truthy());
     group("Cursor")
         .desc("Apps that were already open use the new cursor after they restart.")
+        .row(
+            select_row(
+                "Cursor style",
+                choices(&[
+                    ("mocu", "Mocu"),
+                    ("delta-sight", "Delta Sight"),
+                    ("facet-spine", "Facet Spine"),
+                ]),
+                &theme,
+                false,
+                |v| m(Msg::CursorTheme(v)),
+            )
+            .sub("Delta Sight and Facet Spine are ewe's own"),
+        )
         .row(
             select_row("Cursor size", sizes, &size, false, |v| {
                 m(Msg::CursorSize(v))

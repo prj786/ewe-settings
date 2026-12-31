@@ -466,6 +466,12 @@ const INPUT: &[Row] = &[
     ),
     r(
         "input",
+        "Cursor style",
+        "Cursor",
+        "pointer mouse arrow theme ewe delta sight facet spine mocu",
+    ),
+    r(
+        "input",
         "Cursor size",
         "Cursor",
         "pointer mouse arrow big bigger large accessibility",

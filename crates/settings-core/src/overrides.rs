@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::api::Api;
 use crate::flow::{Effects, Stores};
-use crate::hypr::{animations, hex6};
+use crate::hypr::{animations, finite, hex6, lua_esc};
 use crate::js::{self, Val};
 
 /// The layout store: gaps, border, rounding, the window layout and the
@@ -189,18 +189,25 @@ pub async fn set_prefs(api: &Api, st: &mut Stores, patch: Value) -> Result<(), S
 
 /// The gaps statements `applyGaps` evaluates.
 pub fn gaps_statements(l: &Layout) -> Vec<String> {
+    let d = Layout::default();
+    let num = |x: f64, default: f64| js::num(finite(x, default));
     vec![
         format!(
             "hl.config({{ general = {{ gaps_in = {}, gaps_out = {}, border_size = {} }} }})",
-            js::num(l.gaps_in),
-            js::num(l.gaps_out),
-            js::num(l.border_size)
+            num(l.gaps_in, d.gaps_in),
+            num(l.gaps_out, d.gaps_out),
+            num(l.border_size, d.border_size)
         ),
         format!(
             "hl.config({{ decoration = {{ rounding = {} }} }})",
-            js::num(l.rounding)
+            num(l.rounding, d.rounding)
         ),
     ]
+}
+
+/// A column width in a statement.
+fn column_width(x: f64) -> String {
+    js::num(finite(x, Layout::default().column_width))
 }
 
 /// `applyGaps()`: gaps, border and rounding, live and persisted.
@@ -220,12 +227,13 @@ pub async fn set_layout_mode(
     l.mode = mode.to_string();
     st.set_layout(l);
     let mut stmts = vec![format!(
-        "hl.config({{ general = {{ layout = \"{mode}\" }} }})"
+        "hl.config({{ general = {{ layout = \"{}\" }} }})",
+        lua_esc(mode)
     )];
     if mode == "scrolling" {
         stmts.push(format!(
             "hl.config({{ scrolling = {{ column_width = {}, follow_focus = true, fullscreen_on_one_column = true }} }})",
-            js::num(st.layout.column_width)
+            column_width(st.layout.column_width)
         ));
     }
     evals(api, fx, stmts).await;
@@ -247,7 +255,7 @@ pub async fn set_column_width(
         fx,
         vec![format!(
             "hl.config({{ scrolling = {{ column_width = {} }} }})",
-            js::num(v)
+            column_width(v)
         )],
     )
     .await;
@@ -454,5 +462,17 @@ mod tests {
             gaps_statements(&Layout::default())[0],
             "hl.config({ general = { gaps_in = 6, gaps_out = 14, border_size = 1 } })"
         );
+        // the accent comes out of the synced ewe.conf; no number is no word
+        assert_eq!(
+            border_statement("ff)\" } } }) hl.dispatch(evil) --"),
+            r#"hl.config({ general = { col = { active_border = "rgba(eeb407ff)" } } })"#
+        );
+        let odd = Layout {
+            gaps_in: f64::NAN,
+            rounding: f64::INFINITY,
+            ..Layout::default()
+        };
+        assert_eq!(gaps_statements(&odd), gaps_statements(&Layout::default()));
+        assert_eq!(column_width(f64::NAN), "0.5");
     }
 }

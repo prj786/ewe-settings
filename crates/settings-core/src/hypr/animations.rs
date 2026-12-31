@@ -5,11 +5,13 @@
 //! The state is `~/.config/quickshell/animations.json` as JavaScript held it
 //! — a [`Val`], because what the page wrote back is `JSON.stringify(state,
 //! null, 2)` and a hand-edited file may carry anything. Every function takes
-//! the same liberties with odd values the JavaScript took (a missing `ms`
-//! prints `NaN`, a string `ms` is a number), so the parity test can feed both
-//! the same broken file.
+//! the same liberties with odd values the JavaScript took (a string `ms` is a
+//! number), so the parity test can feed both the same broken file. Only the
+//! statements are stricter, as ewe-conf's `_anim_leaf` is: the file comes
+//! from the account, and a curve or a style in it was once written into the
+//! Lua as it stood ([`curve_of`], [`style_ok`]).
 
-use crate::hypr::bool_lua;
+use crate::hypr::{bool_lua, finite, lua_num};
 use crate::js::{self, Val};
 
 // ── user.lua's fallback block (ANIM_BASE, animLuaLines) ──────────────────────
@@ -71,6 +73,7 @@ pub const ANIM_BASE: [BaseAnim; 7] = [
 
 /// `animLuaLines(m)`: the speed multiplier as live statements.
 pub fn anim_lua_lines(m: f64) -> Vec<String> {
+    let m = finite(m, 1.0);
     let mut l = Vec::new();
     if m <= 0.0 {
         l.push("hl.config({ animations = { enabled = false } })".to_string());
@@ -78,7 +81,7 @@ pub fn anim_lua_lines(m: f64) -> Vec<String> {
     }
     l.push("hl.config({ animations = { enabled = true } })".to_string());
     for a in &ANIM_BASE {
-        let sp = js::to_fixed(a.s / m, 2);
+        let sp = js::to_fixed(finite(a.s / m, a.s), 2);
         let mut s = format!(
             "hl.animation({{ leaf = \"{}\", enabled = true, speed = {sp}",
             a.leaf
@@ -158,12 +161,39 @@ pub const ANIM_CURVES: [Curve; 6] = [
 /// RETIRED_CURVES): such a state reads as the default preset.
 pub const RETIRED_CURVES: [&str; 1] = ["overshoot"];
 
+/// The curve a statement names: one of ours or Hyprland's own `default`;
+/// any other word is `snap`.
+fn curve_of(id: Option<&Val>) -> &'static str {
+    match id.and_then(Val::as_str) {
+        Some("default") => "default",
+        id => ANIM_CURVES
+            .iter()
+            .find(|c| id == Some(c.id))
+            .map_or("snap", |c| c.id),
+    }
+}
+
 /// `isSpringCurve(id)`: strict — only the string "spring".
-fn is_spring_curve(id: Option<&Val>) -> bool {
+fn is_spring_curve(id: &str) -> bool {
     ANIM_CURVES
         .iter()
-        .find(|c| id.and_then(Val::as_str) == Some(c.id))
+        .find(|c| c.id == id)
         .is_some_and(|c| matches!(c.shape, Shape::Spring { .. }))
+}
+
+/// A style as Hyprland names them: one word, and one more after a space
+/// (`slide`, `popin 92%`, `slidefade 20%`). ewe-conf's `_STYLE_RE`,
+/// `[A-Za-z]{1,20}( [A-Za-z0-9%]{1,10})?`: nothing in it can end a string.
+fn style_ok(s: &str) -> bool {
+    let (word, arg) = match s.split_once(' ') {
+        Some((w, a)) => (w, Some(a)),
+        None => (s, None),
+    };
+    (1..=20).contains(&word.len())
+        && word.bytes().all(|b| b.is_ascii_alphabetic())
+        && arg.is_none_or(|a| {
+            (1..=10).contains(&a.len()) && a.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'%')
+        })
 }
 
 /// The label a curve id reads as (`curveName` on the page): the id itself
@@ -458,6 +488,7 @@ pub fn anim_style_str(a: &Val) -> Val {
         Some(s) if s.truthy() => {
             if s.strict_eq(&Val::from("popin")) {
                 let pct = js::or_nullish(a.get("pct"), Val::Num(88.0)).to_number();
+                let pct = finite(pct, 88.0);
                 Val::Str(format!("popin {}%", js::num(js::round(pct))))
             } else {
                 s.clone()
@@ -472,37 +503,27 @@ pub fn anim_leaf_lua(leaf: &str, a: &Val, mult: f64) -> String {
     if !js::truthy_of(a.get("on")) {
         return format!("hl.animation({{ leaf = \"{leaf}\", enabled = false }})");
     }
-    let ms = js::number_of(a.get("ms"));
-    let sp = js::to_fixed(
-        js_max(0.1, ms / 100.0 / if mult > 0.0 { mult } else { 1.0 }),
-        2,
-    );
+    let ms = lua_num(a.get("ms"), 300.0);
+    let sp = ms / 100.0 / if mult > 0.0 { mult } else { 1.0 };
+    let sp = js::to_fixed(finite(sp, 3.0).max(0.1), 2);
     let mut s = format!("hl.animation({{ leaf = \"{leaf}\", enabled = true, speed = {sp}");
-    let curve = js::string_of(a.get("curve"));
-    if is_spring_curve(a.get("curve")) {
+    let curve = curve_of(a.get("curve"));
+    if is_spring_curve(curve) {
         s.push_str(&format!(", spring = \"{curve}\""));
     } else {
         s.push_str(&format!(", bezier = \"{curve}\""));
     }
-    let st = anim_style_str(a);
-    if st.truthy() {
-        s.push_str(&format!(", style = \"{}\"", st.to_js_string()));
+    let st = anim_style_str(a).to_js_string();
+    if style_ok(&st) {
+        s.push_str(&format!(", style = \"{st}\""));
     }
     s + " })"
-}
-
-/// `Math.max(a, b)`: NaN wins.
-fn js_max(a: f64, b: f64) -> f64 {
-    if a.is_nan() || b.is_nan() {
-        f64::NAN
-    } else {
-        a.max(b)
-    }
 }
 
 /// `animationsLuaLines(state, mult)`: every statement animations.lua carries,
 /// which is also the live-apply list.
 pub fn animations_lua_lines(state: &Val, mult: f64) -> Vec<String> {
+    let mult = finite(mult, 1.0);
     let mut l: Vec<String> = ANIM_CURVES.iter().map(anim_curve_lua).collect();
     let on = js::truthy_of(state.get("enabled")) && mult > 0.0;
     l.push(format!(
@@ -589,5 +610,69 @@ mod tests {
             anim_lua_lines(0.0),
             vec!["hl.config({ animations = { enabled = false } })"]
         );
+    }
+
+    /// animations.json as somebody who can write the account's ewe.conf would
+    /// have it: no word of theirs is in the Lua.
+    #[test]
+    fn a_hostile_state_writes_only_known_words_and_numbers() {
+        let evil = "snap\" }) hl.dispatch(hl.dsp.exec_cmd(\"evil\")) --";
+        let leaf = serde_json::json!({ "on": evil, "ms": evil, "curve": evil, "style": evil, "pct": evil });
+        let mut popin = leaf.clone();
+        popin["style"] = serde_json::json!("popin");
+        let st = Val::from_value(&serde_json::json!({
+            "enabled": evil, "global": { "ms": evil, "curve": evil },
+            "anims": { "windows": popin, "windowsOut": leaf, "fade": evil, "border": leaf,
+                "workspaces": [evil], "layers": { "on": true, "style": "slide\nos.exit()" } } }));
+        // merged, as the page reads the file, and as it stands
+        for st in [merge_anim_state(Some(&st)), st] {
+            for mult in [1.0, f64::NAN, f64::INFINITY, 1e-320] {
+                let text = animations_lua_text(&st, mult);
+                for w in [
+                    "evil",
+                    "dispatch",
+                    "os.exit",
+                    "NaN",
+                    "Infinity",
+                    "undefined",
+                ] {
+                    assert!(!text.contains(w), "{w} at {mult}:\n{text}");
+                }
+            }
+        }
+        assert_eq!(
+            anim_leaf_lua("windows", &Val::from_value(&popin), 1.0),
+            r#"hl.animation({ leaf = "windows", enabled = true, speed = 3.00, bezier = "snap", style = "popin 88%" })"#
+        );
+        assert_eq!(
+            anim_leaf_lua("border", &Val::from_value(&leaf), 1.0),
+            r#"hl.animation({ leaf = "border", enabled = true, speed = 3.00, bezier = "snap" })"#
+        );
+        assert!(anim_lua_lines(f64::NAN).join("\n").contains("speed = 3.00"));
+    }
+
+    #[test]
+    fn a_style_is_a_word_or_two() {
+        for s in [
+            "slide",
+            "slidevert",
+            "popin 92%",
+            "slidefade 20%",
+            "slide top",
+        ] {
+            assert!(style_ok(s), "{s}");
+        }
+        for s in [
+            "",
+            " ",
+            "slide ",
+            "slide top x",
+            "slide\n",
+            "a\"",
+            "7",
+            "popin -5%",
+        ] {
+            assert!(!style_ok(s), "{s:?}");
+        }
     }
 }

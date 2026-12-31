@@ -27,7 +27,7 @@
 
 use crate::js::{self, Val};
 
-use super::lua_esc;
+use super::{lua_esc, lua_num};
 
 /// `a || b`: `a` when truthy, else `b`.
 fn or(v: Option<&Val>, fallback: Val) -> Val {
@@ -176,10 +176,41 @@ pub fn snapshot(monitors: &[Val], profiles: &Val) -> Vec<Val> {
     out
 }
 
+/// `luaMode(m)`, the shell's: a mode only when it reads like one, else
+/// `preferred` —
+/// `(\d{1,5}x\d{1,5}(@\d{1,4}(\.\d{1,6})?(Hz)?)?|preferred|highres|highrr|maxwidth)`.
+fn lua_mode(m: &str) -> &str {
+    let digits = |s: &str, most: usize| {
+        (1..=most).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+    };
+    let rate = |hz: &str| {
+        let hz = hz.strip_suffix("Hz").unwrap_or(hz);
+        match hz.split_once('.') {
+            Some((whole, part)) => digits(whole, 4) && digits(part, 6),
+            None => digits(hz, 4),
+        }
+    };
+    let (res, hz) = match m.split_once('@') {
+        Some((res, hz)) => (res, Some(hz)),
+        None => (m, None),
+    };
+    let named = matches!(m, "preferred" | "highres" | "highrr" | "maxwidth");
+    let sized = res
+        .split_once('x')
+        .is_some_and(|(w, h)| digits(w, 5) && digits(h, 5) && hz.is_none_or(rate));
+    if named || sized {
+        m
+    } else {
+        "preferred"
+    }
+}
+
 /// `luaArgs(s)` — **the shell's** (`HyprMon.qml`, ewe `89da8ea`): the
 /// argument table of `hl.monitor{}`, for the live apply and monitors.lua.
 /// An enabled output always says `disabled = false`, its `transform` and its
 /// `mirror` ("" ends one): Hyprland 0.57 merges into the rule it holds.
+/// The saved layouts sync, so nothing in a spec is written as it stands: the
+/// numbers through [`lua_num`], the mode through [`lua_mode`].
 pub fn lua_args(s: &Val) -> String {
     let out = match s.get("desc") {
         Some(Val::Str(d)) if d.is_empty() => js::string_of(s.get("name")),
@@ -189,17 +220,16 @@ pub fn lua_args(s: &Val) -> String {
     if js::truthy_of(s.get("disabled")) {
         return l + ", disabled = true }";
     }
+    let number = |k: &str, default: f64| lua_num(s.get(k), default);
+    let scale = number("scale", 1.0);
     l += &format!(
         ", disabled = false, mode = \"{}\", position = \"{}x{}\", scale = {}",
-        mode_of(s),
-        js::string_of(s.get("x")),
-        js::string_of(s.get("y")),
-        js::string_of(s.get("scale"))
+        lua_mode(&mode_of(s)),
+        js::num(number("x", 0.0)),
+        js::num(number("y", 0.0)),
+        js::num(if scale > 0.0 { scale } else { 1.0 })
     );
-    l += &format!(
-        ", transform = {}",
-        or(s.get("transform"), Val::Num(0.0)).to_js_string()
-    );
+    l += &format!(", transform = {}", js::num(number("transform", 0.0)));
     l += &format!(
         ", vrr = {}",
         if js::truthy_of(s.get("vrr")) { 1 } else { 0 }
@@ -650,10 +680,89 @@ if prof and prof ~= last then for _, m in ipairs(prof) do hl.monitor(m) end end\
         assert_eq!(text, want);
     }
 
+    /// A layout as somebody who can write the account's ewe.conf would save
+    /// it: every place in the statement that takes a word of theirs.
+    fn hostile_specs() -> Vec<serde_json::Value> {
+        let evil = "1 }) hl.dispatch(hl.dsp.exec_cmd(\"evil\")) --";
+        vec![
+            serde_json::json!({ "desc": "", "name": "DP-1", "mode": evil, "x": evil, "y": evil, "scale": evil,
+                "transform": evil, "vrr": evil, "bitdepth": evil, "disabled": false, "mirror": "" }),
+            serde_json::json!({ "desc": "a\" }) os.exit() --", "name": "x", "mode": "1920x1080@60\n", "x": "1e999", "y": "Infinity",
+                "scale": 0, "transform": null, "mirror": "\\\" }\r\nos.exit()" }),
+            serde_json::json!({ "desc": "line\nbreak\u{0}\u{7f}", "name": "x", "disabled": true }),
+            serde_json::json!({ "desc": "", "name": "DP-2", "mode": "123456x1@1", "x": {}, "y": [1, 2], "scale": -2,
+                "transform": "", "vrr": 0, "bitdepth": 10, "mirror": 0 }),
+            serde_json::json!({ "desc": "", "name": "DP-3", "mode": "1920x1080@60.00\", x = os.exit() }", "x": "0x10", "y": "-7",
+                "scale": "1.5", "transform": true, "vrr": 1, "bitdepth": 8 }),
+            serde_json::json!({ "desc": "", "name": "DP-4" }),
+        ]
+    }
+
+    #[test]
+    fn a_hostile_layout_is_numbers_and_strings() {
+        let got: Vec<String> = hostile_specs()
+            .iter()
+            .map(|s| lua_args(&Val::from_value(s)))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                r#"{ output = "DP-1", disabled = false, mode = "preferred", position = "0x0", scale = 1, transform = 0, vrr = 1, bitdepth = 8, mirror = "" }"#,
+                r#"{ output = "desc:a\" }) os.exit() --", disabled = false, mode = "preferred", position = "0x0", scale = 1, transform = 0, vrr = 0, bitdepth = 8, mirror = "\\\" }os.exit()" }"#,
+                r#"{ output = "desc:linebreak", disabled = true }"#,
+                r#"{ output = "DP-2", disabled = false, mode = "preferred", position = "0x0", scale = 1, transform = 0, vrr = 0, bitdepth = 10, mirror = "" }"#,
+                r#"{ output = "DP-3", disabled = false, mode = "preferred", position = "16x-7", scale = 1.5, transform = 1, vrr = 1, bitdepth = 8, mirror = "" }"#,
+                r#"{ output = "DP-4", disabled = false, mode = "preferred", position = "0x0", scale = 1, transform = 0, vrr = 0, bitdepth = 8, mirror = "" }"#,
+            ]
+        );
+        // a profile's key and the last one are strings too, on one line each
+        let key = "a\"] = nil\nos.exit() --";
+        let text = monitors_lua_text(&Val::from_pairs([(key, Val::Arr(Vec::new()))]), key);
+        assert!(text.contains("profiles[\"a\\\"] = nilos.exit() --\"] = {\n"));
+        assert!(text.contains("local last = profiles[\"a\\\"] = nilos.exit() --\"]\n"));
+        assert!(!text.lines().any(|l| l.starts_with("os.exit")));
+    }
+
+    #[test]
+    fn a_mode_reads_like_one() {
+        for m in [
+            "2880x1800@120.00",
+            "1920x1080",
+            "2560x1440@59.95Hz",
+            "3840x2160@60",
+            "preferred",
+            "highres",
+            "highrr",
+            "maxwidth",
+        ] {
+            assert_eq!(lua_mode(m), m);
+        }
+        for m in [
+            "",
+            "x",
+            "1920x",
+            "1920x1080@",
+            "1920x1080@60.",
+            "1920x1080@60.00\n",
+            "1920x1080@60\"",
+            "1920X1080",
+            "1920x1080@60hz",
+            "٣x٣",
+            "1920x1080@60@60",
+            "1x1x1",
+            "auto",
+            "undefined",
+        ] {
+            assert_eq!(lua_mode(m), "preferred", "{m:?}");
+        }
+    }
+
     /// The QML's own `luaEsc` + `luaArgs` (ewe's HyprMon.qml, plain
     /// JavaScript) under node, beside the Rust — when an ewe checkout and
     /// node are there (`EWE_DIR`, or `ewe/` next to this repo or its
-    /// worktree folder); otherwise the fixtures above stand.
+    /// worktree folder); otherwise the fixtures above stand. An ewe from
+    /// before `luaNum` agrees on every good layout; the hostile ones are
+    /// compared with one that has it.
     #[test]
     fn lua_args_matches_hyprmon_qml_when_ewe_is_beside_this_repo() {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -675,24 +784,24 @@ if prof and prof ~= last then for _, m in ipairs(prof) do hl.monitor(m) end end\
         // a QML function by its lines: a one-liner, or every line up to the
         // closing brace at its own indentation (the bodies hold braces in
         // strings and quotes in regexes, so no brace counting)
-        let func = |name: &str| -> String {
+        let find = |name: &str| -> Option<String> {
             let lines: Vec<&str> = src.lines().collect();
             let first = lines
                 .iter()
-                .position(|l| l.trim_start().starts_with(&format!("function {name}(")))
-                .unwrap_or_else(|| panic!("HyprMon.qml has no {name}"));
+                .position(|l| l.trim_start().starts_with(&format!("function {name}(")))?;
             let head = lines[first];
             if head.trim_end().ends_with('}') {
-                return head.to_string();
+                return Some(head.to_string());
             }
             let indent = &head[..head.len() - head.trim_start().len()];
             let close = format!("{indent}}}");
             let last = (first + 1..lines.len())
                 .find(|&i| lines[i].trim_end() == close)
                 .unwrap_or_else(|| panic!("{name} never closes"));
-            lines[first..=last].join("\n")
+            Some(lines[first..=last].join("\n"))
         };
-        let cases = serde_json::json!([
+        let func = |name: &str| find(name).unwrap_or_else(|| panic!("HyprMon.qml has no {name}"));
+        let mut cases = serde_json::json!([
             { "desc": "BOE NE160QDM", "name": "eDP-1", "mode": "2880x1800@120.00", "x": 0, "y": 0, "scale": 2,
               "transform": 0, "vrr": false, "bitdepth": 8, "disabled": false, "mirror": "", "primary": true },
             { "desc": "", "name": "DP-1", "mode": "2560x1440@59.95", "x": 1440, "y": -120, "scale": 1.25,
@@ -702,8 +811,18 @@ if prof and prof ~= last then for _, m in ipairs(prof) do hl.monitor(m) end end\
             { "desc": "ქართული", "name": "DP-3", "mode": "preferred", "x": "12", "y": 0, "scale": 1.0667,
               "transform": 2, "vrr": 1, "bitdepth": 10, "mirror": null }
         ]);
+        let mut helpers = String::new();
+        if let Some(num) = find("luaNum") {
+            helpers = format!("{num}\n{}\n", func("luaMode"));
+            cases.as_array_mut().unwrap().extend(hostile_specs());
+        } else {
+            eprintln!(
+                "{} has no luaNum: the hostile layouts not compared",
+                qml.display()
+            );
+        }
         let script = format!(
-            "{}\n{}\nconst cases = {};\nprocess.stdout.write(JSON.stringify(cases.map(luaArgs)));\n",
+            "{}\n{helpers}{}\nconst cases = {};\nprocess.stdout.write(JSON.stringify(cases.map(luaArgs)));\n",
             func("luaEsc"),
             func("luaArgs"),
             cases

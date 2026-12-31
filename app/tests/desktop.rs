@@ -568,6 +568,45 @@ fn startup_apps_add_toggle_and_remove_write_the_whole_list() {
 }
 
 #[test]
+fn a_startup_command_from_another_computer_says_what_it_runs() {
+    let _pin = test::dark();
+    let tap = Tap::new(Demo::new(true));
+    // a line break, padding and a right-to-left mark hide nothing of it
+    tap.answer(
+        "read_config",
+        Ok(json!(
+            json!({ "apps": [
+                { "name": "Helium", "exec": "helium\n   \t --x \u{202e}; evil", "icon": "helium",
+                  "enabled": false, "held": true },
+                { "name": "kitty", "exec": "kitty", "icon": "kitty", "enabled": false }
+            ] })
+            .to_string()
+        )),
+    );
+    let (mut a, core, mut run) = on(PageId::Startup, &tap);
+    let says = "Added on another computer. Runs: helium --x ; evil";
+    {
+        let mut ui = test::app(&a, &core);
+        assert!(ui.has_text(says));
+        // the other one is off because somebody switched it off
+        assert!(ui.has_text("Won't open at sign-in"));
+    }
+    tap.take();
+    // the switch is the yes; the record goes back as it came, with its mark
+    run.send(&mut a, &core, apps(startup::Msg::Toggle(0)));
+    run.settle(&mut a, &core, SOON);
+    let sent: serde_json::Value =
+        serde_json::from_str(tap.of("write_config")[0]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        sent["apps"][0],
+        json!({ "name": "Helium", "exec": "helium\n   \t --x \u{202e}; evil", "icon": "helium",
+            "enabled": true, "held": true })
+    );
+    let mut ui = test::app(&a, &core);
+    assert!(!ui.has_text(says));
+}
+
+#[test]
 fn startup_reads_its_file_and_a_missing_app_list_is_the_banner() {
     let tap = Tap::new(Demo::new(true));
     tap.answer(

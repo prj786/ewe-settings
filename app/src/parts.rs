@@ -426,6 +426,7 @@ pub fn row_pad<'a>(el: impl Into<Element<'a, Message>>) -> Element<'a, Message> 
 pub struct Row<'a> {
     title: String,
     sub: String,
+    one_line: bool,
     setting: Option<&'a str>,
     dim: bool,
     indent: bool,
@@ -439,6 +440,7 @@ pub fn row_of<'a>(title: impl Into<String>) -> Row<'a> {
     Row {
         title: title.into(),
         sub: String::new(),
+        one_line: false,
         setting: None,
         dim: false,
         indent: false,
@@ -453,6 +455,12 @@ impl<'a> Row<'a> {
     #[allow(clippy::should_implement_trait)]
     pub fn sub(mut self, s: impl Into<String>) -> Self {
         self.sub = s.into();
+        self
+    }
+    /// The description on one line ending in "…", its whole text on hover (as
+    /// [`fact`] has it): for text the page did not write, a command say.
+    pub fn one_line(mut self, o: bool) -> Self {
+        self.one_line = o;
         self
     }
     /// What Find a setting looks for (the title by default).
@@ -503,7 +511,15 @@ impl<'a> Row<'a> {
         if !self.title.is_empty() {
             texts = texts.push(styled(Type::Body, self.title).class(tc).width(Length::Fill));
         }
-        if !self.sub.is_empty() {
+        if self.one_line && !self.sub.is_empty() {
+            texts = texts.push(tooltip(
+                ellipsis(self.sub.clone())
+                    .style(Type::Caption)
+                    .class(dc)
+                    .width(Length::Fill),
+                self.sub.clone(),
+            ));
+        } else if !self.sub.is_empty() {
             texts = texts.push(
                 styled(Type::Caption, self.sub.clone())
                     .class(dc)

@@ -12,11 +12,13 @@
 //! `true` through `boolLua`), so the types stay JavaScript's. Numbers go
 //! through [`crate::js::parse_int`] / [`crate::js::parse_float`]; the batch
 //! answer splits on `/\n\s*\n/` as [`crate::overrides::split_blocks`] does.
-//! `tests/hypr_parity.rs` holds all of it to hypr.js byte for byte.
+//! `tests/hypr_parity.rs` holds all of it to hypr.js byte for byte, but for
+//! a number that is none: input-devices.json is made from the synced ewe.conf,
+//! and its text was live Lua ([`super::lua_num`]).
 
 use serde_json::Value;
 
-use super::{bool_lua, lua_esc};
+use super::{bool_lua, lua_esc, lua_num};
 use crate::js::{self, Val};
 
 /// `INPUT_DEFAULTS`, in hypr.js' key order.
@@ -135,6 +137,11 @@ fn esc(p: &Val, key: &str) -> String {
     lua_esc(&t(p, key))
 }
 
+/// `p.key` as a number, the field's default when it is none.
+fn n(p: &Val, key: &str, default: f64) -> String {
+    js::num(lua_num(p.get(key), default))
+}
+
 /// `boolLua(p.key)`.
 fn b(p: &Val, key: &str) -> &'static str {
     bool_lua(js::truthy_of(p.get(key)))
@@ -150,11 +157,11 @@ pub fn input_lua(p: &Val) -> String {
     );
     s += &format!(
         ", repeat_rate = {}, repeat_delay = {}",
-        t(p, "repeat_rate"),
-        t(p, "repeat_delay")
+        n(p, "repeat_rate", 25.0),
+        n(p, "repeat_delay", 600.0)
     );
     s += &format!(", numlock_by_default = {}", b(p, "numlock_by_default"));
-    s += &format!(", sensitivity = {}", t(p, "sensitivity"));
+    s += &format!(", sensitivity = {}", n(p, "sensitivity", 0.0));
     // `p.accel_profile !== ""`: anything but the empty string is written
     if !matches!(p.get("accel_profile"), Some(Val::Str(a)) if a.is_empty()) {
         s += &format!(", accel_profile = \"{}\"", esc(p, "accel_profile"));
@@ -164,7 +171,7 @@ pub fn input_lua(p: &Val) -> String {
         b(p, "natural_scroll"),
         b(p, "left_handed")
     );
-    s += &format!(", scroll_factor = {}", t(p, "scroll_factor"));
+    s += &format!(", scroll_factor = {}", n(p, "scroll_factor", 1.0));
     s += &format!(
         ", touchpad = {{ natural_scroll = {}, tap_to_click = {}",
         b(p, "tp_natural_scroll"),
@@ -177,7 +184,7 @@ pub fn input_lua(p: &Val) -> String {
     );
     s += &format!(
         ", scroll_factor = {}, middle_button_emulation = {}",
-        t(p, "tp_scroll_factor"),
+        n(p, "tp_scroll_factor", 1.0),
         b(p, "tp_mbe")
     );
     s += &format!(
@@ -193,7 +200,7 @@ pub fn device_lua(name: &str, o: &Val) -> String {
     let mut l = format!("hl.device({{ name = \"{}\"", lua_esc(name));
     // `o.x !== undefined`: a key that is there, null included
     if o.get("sensitivity").is_some() {
-        l += &format!(", sensitivity = {}", t(o, "sensitivity"));
+        l += &format!(", sensitivity = {}", n(o, "sensitivity", 0.0));
     }
     if o.get("natural_scroll").is_some() {
         l += &format!(", natural_scroll = {}", b(o, "natural_scroll"));
@@ -590,6 +597,42 @@ mod tests {
         assert_eq!(typed("int:\r5"), Some(("int", "5")));
         assert_eq!(typed("int:  5"), Some(("int", " 5")));
         assert_eq!(typed("custom type: 1"), None);
+    }
+
+    /// input-devices.json comes out of the synced ewe.conf, and a change to
+    /// that device ran its line: one device, one statement, whatever it holds.
+    #[test]
+    fn a_hostile_device_is_numbers_and_strings() {
+        let evil = "0 }) hl.dispatch(hl.dsp.exec_cmd(\"evil\")) --";
+        let o = Val::from_value(
+            &serde_json::json!({ "sensitivity": evil, "natural_scroll": evil,
+            "left_handed": 0, "accel_profile": "flat\" })\nos.exit() --" }),
+        );
+        assert_eq!(
+            device_lua("mouse\" })\r\nos.exit() --", &o),
+            r#"hl.device({ name = "mouse\" })os.exit() --", sensitivity = 0, natural_scroll = true, left_handed = false, accel_profile = "flat\" })os.exit() --" })"#
+        );
+        let mut p = input_defaults();
+        for (_, k) in INPUT_OPTIONS {
+            p.set(k, Val::from(evil));
+        }
+        let quoted = lua_esc(evil);
+        assert_eq!(
+            input_lua(&p),
+            format!(
+                "hl.config({{ input = {{ kb_layout = \"{quoted}\", kb_variant = \"{quoted}\", kb_options = \"{quoted}\", \
+                 repeat_rate = 25, repeat_delay = 600, numlock_by_default = true, sensitivity = 0, accel_profile = \"{quoted}\", \
+                 natural_scroll = true, left_handed = true, scroll_factor = 1, touchpad = {{ natural_scroll = true, tap_to_click = true, \
+                 disable_while_typing = true, clickfinger_behavior = true, scroll_factor = 1, middle_button_emulation = true, \
+                 drag_lock = true, tap_and_drag = true }} }} }})"
+            )
+        );
+        // hyprctl's own words are read as numbers too ("inf" would be a name)
+        let inf = parse_input_blocks(
+            "\nfloat: 1\n\nstr: x",
+            &Val::from_pairs([("sensitivity", Val::Num(f64::INFINITY))]),
+        );
+        assert!(input_lua(&inf).contains(", sensitivity = 0,"));
     }
 
     #[test]

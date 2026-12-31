@@ -335,13 +335,19 @@ pub async fn hyprctl_query(args: Vec<String>) -> Result<String, String> {
     run_out("hyprctl", &v).await
 }
 
+/// One `hl.…` statement on one line. No control character at all, not only
+/// \n: \r ends a line in Lua too.
+fn one_statement(t: &str) -> bool {
+    t.starts_with("hl.") && !t.contains(|c: char| c.is_ascii_control())
+}
+
 /// The one eval runner (mirrors HyprMon.runEvals): each statement is a single
 /// `hl.…` Lua line; any non-`ok` reply is an error the UI must surface.
 pub async fn run_evals(stmts: Vec<String>) -> Result<(), String> {
     let mut errs: Vec<String> = Vec::new();
     for s in &stmts {
         let t = s.trim();
-        if !t.starts_with("hl.") || t.contains('\n') {
+        if !one_statement(t) {
             return Err("only single-line hl.* statements are allowed".into());
         }
         let out = run_out("hyprctl", &["eval", t]).await?;
@@ -3580,6 +3586,20 @@ mod net_tests {
 #[cfg(test)]
 mod revamp_tests {
     use super::*;
+
+    #[test]
+    fn an_eval_is_one_statement_on_one_line() {
+        assert!(one_statement("hl.config({ general = { gaps_in = 6 } })"));
+        for t in [
+            "",
+            "os.exit()",
+            "hl.config({})\nos.exit()",
+            "hl.config({}) --\ros.exit()",
+            "hl.config({})\0",
+        ] {
+            assert!(!one_statement(t), "{t:?}");
+        }
+    }
 
     #[test]
     fn only_writing_scheme_verbs_poke_sync() {

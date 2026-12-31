@@ -8,12 +8,15 @@
 //! The saver object is a [`Val`] and every use of it is JavaScript's
 //! (`saver.min * 60`, `saver.min + saver.lockAfterMin`, `> 0`), so a
 //! hand-edited user-theme.json gets the same file from both writers.
-//! `tests/hypr_parity.rs` holds both texts to hypr.js byte for byte.
+//! `tests/hypr_parity.rs` holds both texts to hypr.js byte for byte, but for
+//! minutes that are no number: they are the page's 5 here. hypridle refuses a
+//! file that says `timeout = NaN`, and then nothing ever locks the screen.
 
 use serde_json::{json, Value};
 
 use crate::api::Api;
 use crate::flow::{Effects, Stores};
+use crate::hypr::finite;
 use crate::js::{self, Val};
 
 /// Where the page writes the idle timeline (the back end adds the newline).
@@ -28,9 +31,13 @@ fn max(a: f64, b: f64) -> f64 {
     }
 }
 
-/// `Number(saver.key)` (what `*`, `-` and `>` make of it).
+/// The page's `?? 5`: both timeouts' default, in minutes.
+const MINUTES: f64 = 5.0;
+
+/// `Number(saver.key)` (what `*`, `-` and `>` make of it), [`MINUTES`]
+/// when that is none.
 fn n(saver: &Val, key: &str) -> f64 {
-    js::number_of(saver.get(key))
+    finite(js::number_of(saver.get(key)), MINUTES)
 }
 
 /// `!!saver.key`.
@@ -83,7 +90,7 @@ pub fn hypridle_conf_text(saver: &Val, low_power: bool) -> String {
     let listener = |timeout: f64, on_timeout: &str, on_resume: &str| {
         format!(
             "listener {{\n    timeout    = {}\n    on-timeout = {on_timeout}\n    on-resume  = {on_resume}\n}}\n",
-            js::num(timeout)
+            js::num(finite(timeout, 300.0))
         )
     };
     s += &listener(dim_sec, "qs ipc call saver dim", undim);
@@ -121,6 +128,7 @@ pub fn idle_policy_text(saver: &Val, low_power: bool) -> String {
         parts.push(format!("screensaver at {} min", mins(n(saver, "min"))));
         parts.push(if n(saver, "lockAfterMin") > 0.0 {
             let total = add(saver.get("min"), saver.get("lockAfterMin")).to_number();
+            let total = finite(total, n(saver, "min") + n(saver, "lockAfterMin"));
             format!("lock at {} min", mins(total))
         } else {
             "no auto-lock".into()
@@ -257,7 +265,32 @@ mod tests {
         let battery = hypridle_conf_text(&on, true);
         assert!(battery.contains("# Timeline is BATTERY (shortened).\n"));
         assert!(battery.contains("timeout    = 140\n"));
-        let nan = hypridle_conf_text(&saver(json!({ "enabled": true })), false);
-        assert!(nan.contains("timeout    = NaN\n"));
+    }
+
+    /// Minutes that are no number (the prefs come out of the synced ewe.conf)
+    /// are the page's 5: the file hypridle reads still locks the screen.
+    #[test]
+    fn minutes_that_are_no_number_are_five() {
+        let five = saver(json!({ "enabled": true, "min": 5, "lockAfterMin": 5 }));
+        for v in [
+            json!({ "enabled": true }),
+            json!({ "enabled": true, "min": "5 }\nlistener {", "lockAfterMin": "x\non-timeout = evil" }),
+            json!({ "enabled": true, "min": "Infinity", "lockAfterMin": {} }),
+            json!({ "enabled": true, "min": [1, 2], "lockAfterMin": "1e999" }),
+        ] {
+            let odd = saver(v.clone());
+            for low in [false, true] {
+                assert_eq!(
+                    hypridle_conf_text(&odd, low),
+                    hypridle_conf_text(&five, low),
+                    "{v}"
+                );
+                assert_eq!(
+                    idle_policy_text(&odd, low),
+                    idle_policy_text(&five, low),
+                    "{v}"
+                );
+            }
+        }
     }
 }

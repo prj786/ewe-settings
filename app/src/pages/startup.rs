@@ -3,6 +3,11 @@
 //! apps in a sheet. The list is `quickshell/startup-apps.json` (`{ apps:
 //! [{ name, exec, icon, enabled }] }`), written whole through `write_config`
 //! (the back end sends it on as `ewe-conf set apps.startup`).
+//!
+//! The list syncs, and an entry is a command: one that another computer added
+//! does not run here until somebody says yes. ewe-conf shows it in the file as
+//! `{ …, enabled: false, held: true }`; the switch is the yes, and the `held`
+//! mark goes back with the record (that is how ewe-conf knows the answer).
 
 use ewe::prelude::*;
 use ewe::widget::{sheet, switch};
@@ -207,6 +212,36 @@ pub fn update(st: &mut State, cx: &mut Cx, msg: Msg) -> Task<Message> {
     }
 }
 
+/// A command as one line of text: every run of spaces, line breaks and other
+/// control characters is one space, and the marks that turn text around are
+/// gone — nothing in it can push the rest of it out of sight.
+fn one_line(exec: &str) -> String {
+    let turns = |c: char| {
+        ('\u{200b}'..='\u{200f}').contains(&c)
+            || ('\u{202a}'..='\u{202e}').contains(&c)
+            || ('\u{2060}'..='\u{2069}').contains(&c)
+    };
+    exec.replace(turns, "")
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// What a row says under the name: nothing while the app opens; off, whose
+/// doing that is — a command from another computer waits for a yes, and says
+/// what it would run.
+fn why_off(on: bool, held: bool, exec: Option<&Val>) -> String {
+    match (on, held) {
+        (true, _) => String::new(),
+        (false, true) => format!(
+            "Added on another computer. Runs: {}",
+            one_line(&js::string_of(exec))
+        ),
+        (false, false) => "Won't open at sign-in".into(),
+    }
+}
+
 pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
     let action = page_action(cx, "Add app", add_button("Add app…", m(Msg::ShowAdd)));
     let g = if st.apps.is_empty() {
@@ -225,9 +260,11 @@ pub fn view<'a>(st: &'a State, cx: &'a Cx) -> Element<'a, Message> {
             let on = !a
                 .get("enabled")
                 .is_some_and(|e| e.strict_eq(&Val::Bool(false)));
+            let held = js::truthy_of(a.get("held"));
             g = g.row(
                 row_of(name.clone())
-                    .sub(if on { "" } else { "Won't open at sign-in" })
+                    .sub(why_off(on, held, a.get("exec")))
+                    .one_line(held)
                     .trail(switch(on).on_toggle(move |_| m(Msg::Toggle(i))))
                     .trail(danger_x(format!("Remove {name}"), m(Msg::Remove(i)))),
             );

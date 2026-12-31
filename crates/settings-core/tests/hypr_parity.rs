@@ -1965,6 +1965,186 @@ fn strip_nulls(v: &mut Value) {
     }
 }
 
+/// Where the Rust parts from hypr.js on purpose. The files behind these
+/// answers are made from the synced ewe.conf, and hypr.js wrote what stood in
+/// them: a word that is no curve, `NaN`, `undefined`, a colour that is none —
+/// the same hole that took Lua from the account. `expected.json` stays the
+/// JavaScript's record; each row here is the cases, the broken piece of that
+/// answer (JSON text) and what the Rust writes there. The rest of the answer,
+/// and every case not named, is still held to it byte for byte.
+const SAFER: &[(&[&str], &str, &str)] = &[
+    // a colour is six hex digits, or ewe's own
+    (&["hex6-3"], r##""#ab""##, r#""eeb407""#),
+    (&["hex6-4"], r#""""#, r#""eeb407""#),
+    (&["hex6-5"], r#""12345678x""#, r#""eeb407""#),
+    (&["hex6-6"], r#""123456789abcdef01""#, r#""eeb407""#),
+    (&["flow-applyBorder-noaccent"], "rgba(ff)", "rgba(eeb407ff)"),
+    // a curve is one of ours
+    (
+        &[
+            "lines-strings-1",
+            "lines-strings-0.6",
+            "lines-strings-2",
+            "lines-strings-0.8",
+            "lines-strings-3",
+            "text-strings",
+        ],
+        r#"bezier = \"5\""#,
+        r#"bezier = \"snap\""#,
+    ),
+    (
+        &["leaf-4-1", "leaf-4-0.6", "leaf-4-0"],
+        r#"bezier = \"custom\""#,
+        r#"bezier = \"snap\""#,
+    ),
+    // no length is the global one, 300 ms (`null` was 0 to the JavaScript)
+    (
+        &["lines-strings-1", "text-strings"],
+        r#"speed = 0.10, bezier = \"null\""#,
+        r#"speed = 3.00, bezier = \"snap\""#,
+    ),
+    (
+        &["lines-strings-0.6"],
+        r#"speed = 0.10, bezier = \"null\""#,
+        r#"speed = 5.00, bezier = \"snap\""#,
+    ),
+    (
+        &["lines-strings-2"],
+        r#"speed = 0.10, bezier = \"null\""#,
+        r#"speed = 1.50, bezier = \"snap\""#,
+    ),
+    (
+        &["lines-strings-0.8"],
+        r#"speed = 0.10, bezier = \"null\""#,
+        r#"speed = 3.75, bezier = \"snap\""#,
+    ),
+    (
+        &["lines-strings-3"],
+        r#"speed = 0.10, bezier = \"null\""#,
+        r#"speed = 1.00, bezier = \"snap\""#,
+    ),
+    (&["leaf-5-1", "leaf-5-0"], "speed = NaN", "speed = 3.00"),
+    (&["leaf-5-0.6"], "speed = NaN", "speed = 5.00"),
+    // a style is a word
+    (
+        &[
+            "lines-missing-1",
+            "lines-missing-0.6",
+            "lines-missing-2",
+            "lines-missing-0.8",
+            "lines-missing-3",
+            "text-missing",
+        ],
+        r#", style = \"7\""#,
+        "",
+    ),
+    // an input number that is none is the option's default
+    (
+        &["inputLua-missing", "inputLua-null-accel"],
+        "repeat_rate = undefined",
+        "repeat_rate = 25",
+    ),
+    (
+        &["inputLua-missing", "inputLua-null-accel", "inputLua-quotes"],
+        "repeat_delay = undefined",
+        "repeat_delay = 600",
+    ),
+    (
+        &["inputLua-missing", "inputLua-null-accel"],
+        "sensitivity = undefined",
+        "sensitivity = 0",
+    ),
+    (
+        &[
+            "inputLua-missing",
+            "inputLua-null-accel",
+            "inputLua-quotes",
+            "inputLua-big",
+        ],
+        "scroll_factor = undefined",
+        "scroll_factor = 1",
+    ),
+    (&["deviceLua-5"], "sensitivity = null", "sensitivity = 0"),
+    // minutes that are none are the page's 5 — `timeout = NaN` stops hypridle
+    (
+        &["hypridleConfText-missing-ac", "hypridleConfText-object-ac"],
+        r"NaN\n    on-timeout = qs ipc call saver dim",
+        r"280\n    on-timeout = qs ipc call saver dim",
+    ),
+    (
+        &["hypridleConfText-missing-ac", "hypridleConfText-object-ac"],
+        r"NaN\n    on-timeout = qs ipc call saver show",
+        r"300\n    on-timeout = qs ipc call saver show",
+    ),
+    (
+        &["hypridleConfText-object-ac"],
+        r"NaN\n    on-timeout = qs ipc call lock lock",
+        r"600\n    on-timeout = qs ipc call lock lock",
+    ),
+    (
+        &["hypridleConfText-missing-ac"],
+        r"saver hide\n}\n",
+        r"saver hide\n}\nlistener {\n    timeout    = 600\n    on-timeout = qs ipc call lock lock\n    on-resume  = qs ipc call saver undim\n}\n",
+    ),
+    (
+        &[
+            "hypridleConfText-missing-battery",
+            "hypridleConfText-object-battery",
+        ],
+        r"NaN\n    on-timeout = qs ipc call saver dim",
+        r"140\n    on-timeout = qs ipc call saver dim",
+    ),
+    (
+        &[
+            "hypridleConfText-missing-battery",
+            "hypridleConfText-object-battery",
+        ],
+        r"NaN\n    on-timeout = qs ipc call saver show",
+        r"150\n    on-timeout = qs ipc call saver show",
+    ),
+    (
+        &["hypridleConfText-object-battery"],
+        r"NaN\n    on-timeout = qs ipc call lock lock",
+        r"300\n    on-timeout = qs ipc call lock lock",
+    ),
+    (
+        &["hypridleConfText-missing-battery"],
+        r"saver hide\n}\n",
+        r"saver hide\n}\nlistener {\n    timeout    = 300\n    on-timeout = qs ipc call lock lock\n    on-resume  = qs ipc call saver undim\n}\n",
+    ),
+    (
+        &["idlePolicyText-missing-ac"],
+        "at NaN min · no auto-lock",
+        "at 5 min · lock at 10 min",
+    ),
+    (
+        &["idlePolicyText-missing-battery"],
+        "at NaN min · no auto-lock",
+        "at 2.5 min · lock at 5 min",
+    ),
+    (
+        &["idlePolicyText-object-ac"],
+        "at NaN min · lock at NaN min",
+        "at 5 min · lock at 10 min",
+    ),
+    (
+        &["idlePolicyText-object-battery"],
+        "at NaN min · lock at NaN min",
+        "at 2.5 min · lock at 5 min",
+    ),
+];
+
+/// The JavaScript's answer with its broken pieces as [`SAFER`] has them; a
+/// row whose piece is not in the answer is a stale row.
+fn safer(name: &str, js: &str) -> String {
+    let mut s = js.to_string();
+    for (_, theirs, ours) in SAFER.iter().filter(|(n, _, _)| n.contains(&name)) {
+        assert!(s.contains(theirs), "{name}: no {theirs} in {s}");
+        s = s.replace(theirs, ours);
+    }
+    s
+}
+
 #[test]
 fn rust_matches_the_old_javascript() {
     let cases = cases();
@@ -1975,6 +2155,9 @@ fn rust_matches_the_old_javascript() {
     let mut seen = std::collections::HashSet::new();
     for n in &names {
         assert!(seen.insert(n), "case {n} twice");
+    }
+    for n in SAFER.iter().flat_map(|(n, _, _)| *n) {
+        assert!(names.iter().any(|c| c == n), "SAFER: no case {n}");
     }
     // the search cases carry the rows the Rust index has (run.mjs filters the
     // JavaScript's to them)
@@ -2028,6 +2211,7 @@ fn rust_matches_the_old_javascript() {
             ));
             continue;
         };
+        let js = &safer(name, js);
         let ours = rust(case);
         let same = if case.get("steps").is_some() {
             let (mut a, mut b): (Value, Value) = (

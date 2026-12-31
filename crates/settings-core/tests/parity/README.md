@@ -38,3 +38,8 @@ Numbers in generated text go through `js::num` (`${x}`) and `js::to_fixed`;
 number in a JSON value is `js::num_json` (6, not 6.0). Feed the odd inputs a
 hand-edited file can hold — strings for numbers, missing keys, `\r\n` — the
 JavaScript has an answer for each and so must the Rust.
+
+One exception: where the JavaScript wrote a value that is no number, no known
+name or no colour into Lua or hypridle.conf, the Rust writes the default (the
+files come out of the synced ewe.conf, and Hyprland runs the text). Those pieces
+are listed one by one in `SAFER` (hypr_parity.rs), over the recorded answers.
